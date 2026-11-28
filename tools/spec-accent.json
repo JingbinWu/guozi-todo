@@ -1,0 +1,11 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "width": 420,
+  "height": 680,
+  "shots": [
+    {
+      "out": "shots/accent-sky.png",
+      "js": "(async () => { document.querySelectorAll('.titlebar__actions .icon-btn')[1].click(); await new Promise(r => setTimeout(r, 400)); const sw = document.querySelectorAll('.swatch')[1]; if (!sw) throw new Error('no swatch'); sw.click(); await new Promise(r => setTimeout(r, 500)); document.querySelector('.sheet-mask')?.click(); await new Promise(r => setTimeout(r, 400)); const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); return 'accent=' + accent + ' data=' + document.documentElement.dataset.accent; })()"
+    }
+  ]
+}

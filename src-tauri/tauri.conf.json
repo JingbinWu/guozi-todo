@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "果子待办",
+  "version": "0.1.0",
+  "identifier": "com.guozi.todo",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "果子待办",
+        "width": 420,
+        "height": 680,
+        "minWidth": 360,
+        "minHeight": 480,
+        "center": true,
+        "decorations": false,
+        "resizable": true,
+        "shadow": false,
+        "backgroundColor": "#F7F8F6",
+        "visible": true
+      },
+      {
+        "label": "quick",
+        "title": "快速记录",
+        "url": "quickadd.html",
+        "width": 560,
+        "height": 84,
+        "decorations": false,
+        "transparent": true,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "shadow": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "copyright": "果子待办",
+    "category": "Productivity",
+    "shortDescription": "轻量、简洁的桌面待办清单",
+    "longDescription": "果子待办是一款本地优先的 Windows 待办清单：全局快捷键随手记录、多清单与标签、到期提醒，界面简洁清爽。",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

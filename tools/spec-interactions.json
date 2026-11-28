@@ -1,0 +1,29 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "width": 420,
+  "height": 680,
+  "loadWait": 1400,
+  "shots": [
+    {
+      "out": "shots/s0-reset.png",
+      "js": "localStorage.clear(); location.reload(); 'reset'",
+      "wait": 1800
+    },
+    {
+      "out": "shots/s1-add.png",
+      "js": "(async () => { const el = document.querySelector('#quickadd-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '买咖啡豆'); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 500)); const n = document.querySelectorAll('.task').length; if (n !== 6) throw new Error('添加后期望 6 条，实际 ' + n); const titles = [...document.querySelectorAll('.task__title')].map(e => e.textContent); if (!titles.includes('买咖啡豆')) throw new Error('未找到新任务'); return '添加成功，共 ' + n + ' 条'; })()"
+    },
+    {
+      "out": "shots/s2-done.png",
+      "js": "(async () => { const row = [...document.querySelectorAll('.task')].find(r => r.textContent.includes('买咖啡豆')); if (!row) throw new Error('找不到新任务行'); row.querySelector('.check').click(); await new Promise(r => setTimeout(r, 600)); const n = document.querySelectorAll('.task').length; if (n !== 5) throw new Error('完成后期望 5 条，实际 ' + n); return '勾选完成，剩 ' + n + ' 条'; })()"
+    },
+    {
+      "out": "shots/s3-search.png",
+      "js": "(async () => { document.querySelectorAll('.titlebar__actions .icon-btn')[0].click(); await new Promise(r => setTimeout(r, 350)); const el = document.querySelector('.searchbar input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '体检'); el.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 700)); const n = document.querySelectorAll('.task').length; if (n !== 1) throw new Error('搜索期望 1 条，实际 ' + n); return '搜索命中 ' + n + ' 条'; })()"
+    },
+    {
+      "out": "shots/s4-drawer.png",
+      "js": "(async () => { document.querySelector('.searchbar .icon-btn')?.click(); await new Promise(r => setTimeout(r, 250)); document.querySelector('.titlebar .icon-btn').click(); await new Promise(r => setTimeout(r, 350)); const title = [...document.querySelectorAll('.drawer__title')].find(t => t.textContent.includes('清单')); title.querySelector('.icon-btn').click(); await new Promise(r => setTimeout(r, 250)); const el = document.querySelector('.drawer .inline-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '个人成长'); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 600)); const names = [...document.querySelectorAll('.drawer .nav-item')].map(e => e.textContent); if (!names.some(t => t.includes('个人成长'))) throw new Error('清单未创建: ' + names.join('|')); return '清单已创建'; })()"
+    }
+  ]
+}

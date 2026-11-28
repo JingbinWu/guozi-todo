@@ -1,0 +1,17 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "width": 420,
+  "height": 680,
+  "shots": [
+    { "out": "shots/main.png" },
+    { "out": "shots/drawer.png", "js": "document.querySelector('.titlebar .icon-btn').click()" },
+    {
+      "out": "shots/detail.png",
+      "js": "document.querySelector('.overlay--on')?.click(); document.querySelectorAll('.task .task__tail .icon-btn')[1].click()"
+    },
+    {
+      "out": "shots/settings.png",
+      "js": "document.querySelector('.popover')?.remove(); document.querySelectorAll('.titlebar__actions .icon-btn')[1].click()"
+    }
+  ]
+}

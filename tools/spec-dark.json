@@ -1,0 +1,7 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "width": 420,
+  "height": 680,
+  "media": "dark",
+  "shots": [{ "out": "shots/dark.png" }]
+}

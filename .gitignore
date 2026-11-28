@@ -8,3 +8,4 @@ tools/installers/*.sha256
 *.log
 .DS_Store
 .tmp/
+.workbuddy/

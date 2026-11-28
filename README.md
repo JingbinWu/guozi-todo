@@ -7,6 +7,12 @@
 - **数据**：SQLite（单文件、WAL、每日自动备份）
 - **体积**：安装包约 1.9 MB，空闲内存约 60 MB
 
+## 下载
+
+[**最新安装包（Releases）**](https://github.com/JingbinWu/guozi-todo/releases/latest) —— `guozi-todo_0.1.0_x64-setup.exe`，约 1.95 MB，按用户安装、无需管理员权限。
+
+> 未做代码签名，首次运行 SmartScreen 会提示「更多信息 → 仍要运行」。
+
 ## 截图
 
 | 主界面 | 桌面磁贴 |

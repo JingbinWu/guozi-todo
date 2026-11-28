@@ -23,7 +23,3 @@ pub fn log(message: impl AsRef<str>) {
         );
     }
 }
-
-pub fn enabled() -> bool {
-    std::env::var_os("QINGDAIBAN_DEBUG").is_some()
-}

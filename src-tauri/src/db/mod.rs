@@ -1,3 +1,4 @@
+pub mod io;
 pub mod lists;
 pub mod migrations;
 pub mod settings;
@@ -7,6 +8,7 @@ pub mod tasks;
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::Mutex;
+use tauri::{AppHandle, Manager};
 
 pub struct Db(pub Mutex<Connection>);
 
@@ -20,11 +22,12 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-/// 每天首次启动做一次快照备份，保留最近 7 份
+/// 每天一份快照备份，保留最近 7 份。
+/// 旧版本备份文件名是 `qingdaiban-*.db`，这里一并纳入轮转。
 pub fn backup(conn: &Connection, dir: &Path) -> rusqlite::Result<()> {
     std::fs::create_dir_all(dir).ok();
     let stamp = chrono::Local::now().format("%Y%m%d").to_string();
-    let target = dir.join(format!("qingdaiban-{stamp}.db"));
+    let target = dir.join(format!("guozi-{stamp}.db"));
     if target.exists() {
         return Ok(());
     }
@@ -46,4 +49,22 @@ pub fn backup(conn: &Connection, dir: &Path) -> rusqlite::Result<()> {
         }
     }
     Ok(())
+}
+
+/// 应用长期不重启时也要有当日备份：每小时检查一次，已有当天文件则立即返回。
+pub fn spawn_backup(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        let dir = match app.path().app_data_dir() {
+            Ok(dir) => dir.join("backups"),
+            Err(_) => {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+                continue;
+            }
+        };
+        let state = app.state::<Db>();
+        if let Ok(conn) = state.0.lock() {
+            let _ = backup(&conn, &dir);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+    });
 }

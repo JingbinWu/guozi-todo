@@ -78,6 +78,7 @@ pub fn run() {
             tray::create(&handle)?;
             quick::register_hotkey(&handle);
             reminder::spawn(handle.clone());
+            db::spawn_backup(handle.clone());
 
             // 按设置恢复桌面磁贴
             let settings = {
@@ -99,6 +100,8 @@ pub fn run() {
                     if close_to_tray(window.app_handle()) {
                         api.prevent_close();
                         let _ = window.hide();
+                    } else {
+                        window.app_handle().exit(0);
                     }
                 }
                 "quick" => {
@@ -134,16 +137,19 @@ pub fn run() {
             cmd::delete_list,
             cmd::list_tags,
             cmd::create_tag,
+            cmd::update_tag,
             cmd::delete_tag,
             cmd::get_settings,
             cmd::set_settings,
-            cmd::export_all,
+            cmd::set_shortcut,
             cmd::show_quick,
             cmd::resize_desktop,
             cmd::open_main,
+            cmd::close_main,
             cmd::reset_tile_position,
-            cmd::export_to_file
+            cmd::export_to_file,
+            cmd::import_all
         ])
         .run(tauri::generate_context!())
-        .expect("启动轻待办失败");
+        .expect("启动果子待办失败");
 }

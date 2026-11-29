@@ -9,7 +9,7 @@
 
 ## 下载
 
-[**最新安装包（Releases）**](https://github.com/JingbinWu/guozi-todo/releases/latest) —— `guozi-todo_0.1.0_x64-setup.exe`，约 1.95 MB，按用户安装、无需管理员权限。
+[**最新安装包（Releases）**](https://github.com/JingbinWu/guozi-todo/releases/latest) —— `果子待办_0.2.0_x64-setup.exe`，按用户安装、无需管理员权限。
 
 > 未做代码签名，首次运行 SmartScreen 会提示「更多信息 → 仍要运行」。
 
@@ -25,20 +25,25 @@
 
 > 另一套强调色与深色模式见 `shots/accent-sky.png`、`shots/dark.png`。
 
+真机窗口（整窗 20px 外圆角，最大化自动变直角）：
+
+![整窗圆角](shots/window-rounded.png)
+
 ## 功能
 
 | 能力 | 说明 |
 | --- | --- |
-| 快速记录 | 任意界面按 `Alt+Space` 呼出顶部输入条，回车即存为「今天」 |
-| 多清单 | 工作 / 生活 / 学习…自定义清单与颜色，抽屉里切换 |
+| 快速记录 | 任意界面按 `Alt+Space` 呼出顶部输入条，回车即存为「今天」（快捷键可在设置里改） |
+| 多清单 | 工作 / 生活 / 学习…自定义清单与颜色，抽屉里切换、重命名 |
 | 标签 | 给任务打多个标签，按标签筛选 |
 | 视图 | 今天（含逾期、未安排）、稍后、全部、已完成 |
-| 提醒 | 为任务设置时间点，到点弹系统通知 |
+| 提醒 | 为任务设置时间点，到点弹系统通知；通知失败会重试，不会静默吞掉 |
 | 操作 | 拖拽排序、双击改名、搜索、撤销删除、快捷键全流程 |
 | 桌面磁贴 | 今日任务以磁贴贴在桌面上（可切「总在最前」），单击完成、双击打开主窗口、拖动记住位置 |
 | 定制 | 6 种强调色、3 档界面密度、深浅色、磁贴内容/列数/层级 |
-| 外观 | 浅色 / 深色 / 跟随系统，窗口置顶，关闭到托盘 |
-| 数据 | 开机自启、导出 JSON 到桌面、每日自动备份（保留 7 份） |
+| 外观 | 浅色 / 深色 / 跟随系统，整窗 20px 外圆角（最大化自动变直角），无边框自绘标题栏，窗口置顶，关闭到托盘 |
+| 数据 | 开机自启、导出 JSON 到桌面（含已完成任务与设置）、选择文件整体还原、每日自动备份（保留 7 份） |
+| 同步 | 主窗口、快速记录、桌面磁贴之间实时同步 |
 
 ## 开发
 
@@ -47,6 +52,7 @@
 pnpm install
 
 # 重要：必须先载入环境（仓库内 Rust 工具链 + MSVC vcvars）
+# 仓库没有附带 .toolchain 时会自动回退到本机 rustup；pnpm 不在 PATH 时自动挂 corepack 垫片
 . .\scripts\env.ps1
 
 # 只跑界面（浏览器预览，使用内存态假数据）
@@ -54,6 +60,10 @@ pnpm dev
 
 # 桌面端热更新
 pnpm tauri dev
+
+# 单元测试（前端）+ 数据层测试（Rust）
+pnpm test
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
 
 # 打包安装程序 -> src-tauri/target/release/bundle/nsis/
 pnpm tauri build        # 或 .\scripts\build.ps1
@@ -69,8 +79,10 @@ pnpm tauri build        # 或 .\scripts\build.ps1
 ```
 src/                 React 界面（main.tsx 主窗口 / quickadd-main.tsx 快速记录窗口）
 src/lib/api.ts       IPC 封装 + 浏览器预览用的内存后端
+src/lib/{defaults,sections,date}.ts  默认设置 / 视图分组 / 日期工具
 src/store/useApp.ts  全局状态（zustand）
 src-tauri/src/db/    SQLite 仓储与迁移（含单元测试）
+src-tauri/src/db/io.rs  导出 / 导入（事务内整体替换）
 src-tauri/src/cmd.rs 暴露给前端的命令
 src-tauri/src/      托盘、全局快捷键、提醒、窗口事件
 ```
@@ -91,7 +103,7 @@ src-tauri/src/      托盘、全局快捷键、提醒、窗口事件
 
 | 按键 | 动作 |
 | --- | --- |
-| `Alt+Space` | 全局呼出快速记录（被占用时自动降级为 `Ctrl+Shift+Space`） |
+| `Alt+Space` | 全局呼出快速记录；可在设置里改成其他组合，被占用时自动降级并在界面显示真实值 |
 | `↑` `↓` | 选择任务 |
 | `Space` | 完成 / 取消完成 |
 | `Delete` | 删除（可撤销） |
@@ -109,5 +121,7 @@ src-tauri/src/      托盘、全局快捷键、提醒、窗口事件
 5. 双击任务改名、拖拽排序、删除后点「撤销」
 6. `Alt+Space` 输入回车 → 主窗口出现该任务
 7. 设提醒为 1 分钟后 → 到点弹系统通知
-8. 关闭窗口 → 托盘仍在 → 左键恢复
-9. 切换深色主题、设置置顶、导出 JSON 到桌面
+8. 关闭窗口 → 托盘仍在 → 左键恢复（关掉「关闭到托盘」后关闭即退出）
+9. 切换深色主题、设置置顶
+10. 导出 JSON 到桌面 → 再「从 JSON 还原」→ 选同一文件 → 数据完整回来（含已完成任务与主题设置）
+11. 主窗口新增/完成一条任务 → 桌面磁贴即时更新

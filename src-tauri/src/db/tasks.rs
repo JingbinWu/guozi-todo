@@ -111,6 +111,17 @@ pub fn list(conn: &Connection, filter: &TaskFilter) -> rusqlite::Result<Vec<Task
     Ok(tasks)
 }
 
+/// 导出用：所有未删除任务（含已完成），按创建时间升序。
+pub fn list_all(conn: &Connection) -> rusqlite::Result<Vec<Task>> {
+    let sql = format!("SELECT {COLS} FROM tasks WHERE deleted_at IS NULL ORDER BY created_at ASC");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], map_row)?;
+    let mut tasks: Vec<Task> = rows.collect::<rusqlite::Result<_>>()?;
+    drop(stmt);
+    attach_tags(conn, &mut tasks)?;
+    Ok(tasks)
+}
+
 pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Task> {
     let sql = format!("SELECT {COLS} FROM tasks WHERE id = ?1");
     let mut task = conn.query_row(&sql, params![id], map_row)?;
@@ -354,8 +365,10 @@ pub fn counts(conn: &Connection) -> rusqlite::Result<Counts> {
     })
 }
 
-/// 取出到点未提醒的任务，并标记为已提醒
-pub fn take_due_reminders(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+/// 取出到点且尚未提醒的任务（不写库）。
+/// 是否标记为已提醒由调用方在“通知确实发出”之后决定，
+/// 避免通知失败时提醒被永久吞掉。
+pub fn due_reminders(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
     let ts = now();
     let mut stmt = conn.prepare(
         "SELECT id, title FROM tasks
@@ -369,37 +382,16 @@ pub fn take_due_reminders(conn: &Connection) -> rusqlite::Result<Vec<(String, St
         })?
         .collect::<rusqlite::Result<_>>()?;
     drop(stmt);
-
-    for (id, _) in &rows {
-        conn.execute(
-            "UPDATE tasks SET reminded_at = ?1 WHERE id = ?2",
-            params![now(), id],
-        )?;
-    }
     Ok(rows)
 }
 
-pub fn export_json(conn: &Connection) -> rusqlite::Result<String> {
-    let tasks = list(
-        conn,
-        &TaskFilter {
-            view: "all".to_string(),
-            list_id: None,
-            tag_id: None,
-            q: None,
-        },
+/// 通知成功后再落 reminded_at，保证提醒只触发一次且不会静默丢失。
+pub fn mark_reminded(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE tasks SET reminded_at = ?1 WHERE id = ?2",
+        params![now(), id],
     )?;
-    let lists = crate::db::lists::list(conn)?;
-    let tags = crate::db::tags::list(conn)?;
-    let payload = serde_json::json!({
-        "app": "qingdaiban",
-        "version": 1,
-        "exportedAt": now(),
-        "lists": lists,
-        "tags": tags,
-        "tasks": tasks,
-    });
-    Ok(serde_json::to_string_pretty(&payload).unwrap_or_default())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -558,17 +550,35 @@ mod tests {
     }
 
     #[test]
-    fn reminders_are_returned_once() {
+    fn reminders_are_marked_only_after_success() {
         let conn = setup();
         let mut d = draft("吃药");
         d.remind_at = Some("2020-01-01T00:00:00Z".to_string());
         let task = create(&conn, &d).unwrap();
 
-        let first = take_due_reminders(&conn).unwrap();
+        // 只查询、不标记：通知失败时可以下一轮重试
+        let first = due_reminders(&conn).unwrap();
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].0, task.id);
+        let again = due_reminders(&conn).unwrap();
+        assert_eq!(again.len(), 1);
 
-        let second = take_due_reminders(&conn).unwrap();
-        assert!(second.is_empty());
+        mark_reminded(&conn, &task.id).unwrap();
+        assert!(due_reminders(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn export_lists_every_undeleted_task() {
+        let conn = setup();
+        let done = create(&conn, &draft("已完成")).unwrap();
+        toggle(&conn, &done.id, true).unwrap();
+        create(&conn, &draft("未完成")).unwrap();
+        let dead = create(&conn, &draft("已删除")).unwrap();
+        soft_delete(&conn, &dead.id).unwrap();
+
+        let all = list_all(&conn).unwrap();
+        let mut titles: Vec<&str> = all.iter().map(|t| t.title.as_str()).collect();
+        titles.sort();
+        assert_eq!(titles, vec!["已完成", "未完成"]);
     }
 }

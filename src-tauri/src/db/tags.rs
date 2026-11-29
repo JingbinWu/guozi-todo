@@ -43,6 +43,16 @@ pub fn create(conn: &Connection, name: &str) -> rusqlite::Result<Tag> {
     get(conn, &id)
 }
 
+pub fn update(conn: &Connection, id: &str, patch: &serde_json::Value) -> rusqlite::Result<Tag> {
+    if let Some(name) = patch.get("name").and_then(|v| v.as_str()) {
+        let name = name.trim().trim_start_matches('#');
+        if !name.is_empty() {
+            conn.execute("UPDATE tags SET name = ?1 WHERE id = ?2", params![name, id])?;
+        }
+    }
+    get(conn, id)
+}
+
 pub fn delete(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM tags WHERE id = ?1", params![id])?;
     Ok(())

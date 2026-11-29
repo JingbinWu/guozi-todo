@@ -1,10 +1,8 @@
 import { create } from 'zustand';
 import { api } from '../lib/api';
+import { DEFAULT_SETTINGS } from '../lib/defaults';
 import type { Counts, Settings, Tag, Task, TaskDraft, TaskList, View } from '../lib/types';
 import { addDays, todayStr } from '../lib/date';
-
-export const TASKS_CHANGED = 'tasks:changed';
-export const REMINDER_FIRED = 'reminder:fire';
 
 interface ToastState {
   id: number;
@@ -15,21 +13,11 @@ interface ToastState {
 
 const EMPTY_COUNTS: Counts = { today: 0, doneToday: 0, upcoming: 0, all: 0, done: 0, lists: {} };
 
-const DEFAULT_SETTINGS: Settings = {
-  autostart: false,
-  alwaysOnTop: false,
-  theme: 'system',
-  closeToTray: true,
-  shortcut: 'Alt+Space',
-  accent: 'mint',
-  density: 'normal',
-  tileEnabled: false,
-  tileColumns: 2,
-  tileSource: 'today',
-  tileLayer: 'desktop',
-  tileX: null,
-  tileY: null,
-};
+function messageOf(err: unknown): string {
+  if (typeof err === 'string') return err;
+  if (err instanceof Error) return err.message;
+  return '未知错误';
+}
 
 interface AppState {
   ready: boolean;
@@ -50,7 +38,9 @@ interface AppState {
 
   init: () => Promise<void>;
   refresh: () => Promise<void>;
+  refreshAll: () => Promise<void>;
   reloadMeta: () => Promise<void>;
+  syncSettings: () => Promise<void>;
   setView: (view: View) => void;
   setListFilter: (id: string | null) => void;
   setTagFilter: (id: string | null) => void;
@@ -62,10 +52,13 @@ interface AppState {
   remove: (id: string) => Promise<void>;
   reorder: (id: string, beforeId: string | null) => Promise<void>;
   addList: (name: string, color?: string) => Promise<void>;
+  updateList: (id: string, patch: Record<string, unknown>) => Promise<void>;
   removeList: (id: string) => Promise<void>;
   addTag: (name: string) => Promise<Tag | null>;
+  updateTag: (id: string, patch: Record<string, unknown>) => Promise<void>;
   removeTag: (id: string) => Promise<void>;
   patchSettings: (patch: Partial<Settings>) => Promise<void>;
+  setShortcut: (shortcut: string) => Promise<string>;
   resetTilePosition: () => Promise<void>;
   openDrawer: (open: boolean) => void;
   openSettings: (open: boolean) => void;
@@ -73,6 +66,8 @@ interface AppState {
   notify: (message: string, actionLabel?: string, onAction?: () => void) => void;
   dismissToast: () => void;
   exportData: () => Promise<string>;
+  importData: (payload: string) => Promise<number>;
+  closeMain: () => Promise<void>;
 }
 
 function filterOf(state: AppState) {
@@ -114,6 +109,7 @@ export const useApp = create<AppState>()((set, get) => ({
     } catch (err) {
       console.error('初始化失败', err);
       set({ ready: true });
+      get().notify(`初始化失败：${messageOf(err)}`);
     }
   },
 
@@ -126,12 +122,42 @@ export const useApp = create<AppState>()((set, get) => ({
       if (!stillThere) set({ selectedId: null });
     } catch (err) {
       console.error('加载任务失败', err);
+      get().notify(`加载任务失败：${messageOf(err)}`);
+    }
+  },
+
+  async refreshAll() {
+    const state = get();
+    try {
+      const [tasks, counts, lists, tags] = await Promise.all([
+        api.listTasks(filterOf(state)),
+        api.getCounts(),
+        api.listLists(),
+        api.listTags(),
+      ]);
+      set({ tasks, counts, lists, tags });
+      if (!tasks.some((t) => t.id === state.selectedId)) set({ selectedId: null });
+    } catch (err) {
+      console.error('刷新失败', err);
     }
   },
 
   async reloadMeta() {
-    const [lists, tags] = await Promise.all([api.listLists(), api.listTags()]);
-    set({ lists, tags });
+    try {
+      const [lists, tags] = await Promise.all([api.listLists(), api.listTags()]);
+      set({ lists, tags });
+    } catch (err) {
+      console.error('加载清单/标签失败', err);
+    }
+  },
+
+  async syncSettings() {
+    try {
+      const settings = await api.getSettings();
+      set({ settings: { ...DEFAULT_SETTINGS, ...settings } });
+    } catch (err) {
+      console.error('同步设置失败', err);
+    }
   },
 
   setView(view) {
@@ -169,14 +195,20 @@ export const useApp = create<AppState>()((set, get) => ({
           : state.view === 'upcoming'
             ? addDays(todayStr(), 1)
             : null;
-    const task = await api.createTask({
-      title: trimmed,
-      dueDate: dueByView,
-      listId: extra?.listId !== undefined ? extra.listId : state.listId,
-      ...extra,
-    });
-    await get().refresh();
-    return task;
+    try {
+      const task = await api.createTask({
+        title: trimmed,
+        dueDate: dueByView,
+        listId: extra?.listId !== undefined ? extra.listId : state.listId,
+        ...extra,
+      });
+      await get().refresh();
+      return task;
+    } catch (err) {
+      console.error(err);
+      get().notify(`添加失败：${messageOf(err)}`);
+      return null;
+    }
   },
 
   async toggle(id) {
@@ -192,6 +224,7 @@ export const useApp = create<AppState>()((set, get) => ({
       await get().refresh();
     } catch (err) {
       console.error(err);
+      get().notify(`操作失败：${messageOf(err)}`);
       await get().refresh();
     }
   },
@@ -202,6 +235,7 @@ export const useApp = create<AppState>()((set, get) => ({
       await get().refresh();
     } catch (err) {
       console.error(err);
+      get().notify(`保存失败：${messageOf(err)}`);
     }
   },
 
@@ -213,12 +247,17 @@ export const useApp = create<AppState>()((set, get) => ({
       await get().refresh();
       if (target) {
         get().notify('已删除', '撤销', async () => {
-          await api.restoreTask(id);
-          await get().refresh();
+          try {
+            await api.restoreTask(id);
+            await get().refresh();
+          } catch (err) {
+            get().notify(`撤销失败：${messageOf(err)}`);
+          }
         });
       }
     } catch (err) {
       console.error(err);
+      get().notify(`删除失败：${messageOf(err)}`);
       await get().refresh();
     }
   },
@@ -229,6 +268,7 @@ export const useApp = create<AppState>()((set, get) => ({
       await get().refresh();
     } catch (err) {
       console.error(err);
+      get().notify(`排序失败：${messageOf(err)}`);
     }
   },
 
@@ -236,41 +276,98 @@ export const useApp = create<AppState>()((set, get) => ({
     const trimmed = name.trim();
     if (!trimmed) return;
     const palette = ['#4C9F8A', '#7FA6D9', '#C9A227', '#B98BC9', '#D98B7F'];
-    const list = await api.createList(trimmed, color ?? palette[get().lists.length % palette.length]);
-    await get().reloadMeta();
-    get().setListFilter(list.id);
+    try {
+      const list = await api.createList(
+        trimmed,
+        color ?? palette[get().lists.length % palette.length],
+      );
+      await get().reloadMeta();
+      get().setListFilter(list.id);
+    } catch (err) {
+      get().notify(`新建清单失败：${messageOf(err)}`);
+    }
+  },
+
+  async updateList(id, patch) {
+    try {
+      await api.updateList(id, patch);
+      await get().reloadMeta();
+      await get().refresh();
+    } catch (err) {
+      get().notify(`重命名清单失败：${messageOf(err)}`);
+    }
   },
 
   async removeList(id) {
-    await api.deleteList(id);
-    if (get().listId === id) set({ listId: null });
-    await get().reloadMeta();
-    await get().refresh();
+    try {
+      await api.deleteList(id);
+      if (get().listId === id) set({ listId: null });
+      await get().reloadMeta();
+      await get().refresh();
+      get().notify('清单已删除，任务已保留');
+    } catch (err) {
+      get().notify(`删除清单失败：${messageOf(err)}`);
+    }
   },
 
   async addTag(name) {
     const trimmed = name.trim();
     if (!trimmed) return null;
-    const tag = await api.createTag(trimmed);
-    await get().reloadMeta();
-    return tag;
+    try {
+      const tag = await api.createTag(trimmed);
+      await get().reloadMeta();
+      return tag;
+    } catch (err) {
+      get().notify(`新建标签失败：${messageOf(err)}`);
+      return null;
+    }
+  },
+
+  async updateTag(id, patch) {
+    try {
+      await api.updateTag(id, patch);
+      await get().reloadMeta();
+      await get().refresh();
+    } catch (err) {
+      get().notify(`重命名标签失败：${messageOf(err)}`);
+    }
   },
 
   async removeTag(id) {
-    await api.deleteTag(id);
-    if (get().tagId === id) set({ tagId: null });
-    await get().reloadMeta();
-    await get().refresh();
+    try {
+      await api.deleteTag(id);
+      if (get().tagId === id) set({ tagId: null });
+      await get().reloadMeta();
+      await get().refresh();
+      get().notify('标签已删除');
+    } catch (err) {
+      get().notify(`删除标签失败：${messageOf(err)}`);
+    }
   },
 
   async patchSettings(patch) {
-    const settings = await api.setSettings(patch);
+    try {
+      const settings = await api.setSettings(patch);
+      set({ settings: { ...get().settings, ...settings } });
+    } catch (err) {
+      get().notify(`设置保存失败：${messageOf(err)}`);
+      await get().syncSettings();
+    }
+  },
+
+  async setShortcut(shortcut) {
+    const settings = await api.setShortcut(shortcut);
     set({ settings: { ...get().settings, ...settings } });
+    return settings.shortcut;
   },
 
   async resetTilePosition() {
-    const settings = await api.resetTilePosition();
-    set({ settings: { ...get().settings, ...settings } });
+    try {
+      const settings = await api.resetTilePosition();
+      set({ settings: { ...get().settings, ...settings } });
+    } catch (err) {
+      get().notify(`重置失败：${messageOf(err)}`);
+    }
   },
 
   openDrawer(open) {
@@ -299,6 +396,21 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   async exportData() {
-    return api.exportAll();
+    return api.exportToFile();
+  },
+
+  async importData(payload) {
+    const count = await api.importAll(payload);
+    await get().refreshAll();
+    await get().syncSettings();
+    return count;
+  },
+
+  async closeMain() {
+    try {
+      await api.closeMain();
+    } catch (err) {
+      get().notify(`关闭失败：${messageOf(err)}`);
+    }
   },
 }));

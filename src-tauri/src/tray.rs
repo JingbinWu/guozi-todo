@@ -4,7 +4,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
-    let quick = MenuItem::with_id(app, "quick", "快速记录 (Alt+Space)", true, None::<&str>)?;
+    // 不写死组合键：快捷键可配置，写死会与真实注册的键不一致
+    let quick = MenuItem::with_id(app, "quick", "快速记录", true, None::<&str>)?;
     let today = MenuItem::with_id(app, "today", "今天", true, None::<&str>)?;
     let tiles = MenuItem::with_id(app, "tiles", "显示/隐藏桌面磁贴", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
@@ -20,6 +21,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "quick" => crate::quick::show(app),
             "today" => {
                 show_main(app);
+                let _ = app.emit("view:today", ());
                 let _ = app.emit("tasks:changed", ());
             }
             "tiles" => crate::desktop::toggle(app),

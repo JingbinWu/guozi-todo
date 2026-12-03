@@ -9,7 +9,7 @@
 
 ## 下载
 
-[**最新安装包（Releases）**](https://github.com/JingbinWu/guozi-todo/releases/latest) —— `果子待办_0.2.1_x64-setup.exe`，按用户安装、无需管理员权限。
+[**最新安装包（Releases）**](https://github.com/JingbinWu/guozi-todo/releases/latest) —— `果子待办_0.2.2_x64-setup.exe`，按用户安装、无需管理员权限。
 
 > 未做代码签名，首次运行 SmartScreen 会提示「更多信息 → 仍要运行」。
 

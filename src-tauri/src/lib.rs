@@ -8,7 +8,7 @@ mod reminder;
 mod tray;
 
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 fn close_to_tray(app: &AppHandle) -> bool {
     let state = app.state::<db::Db>();
@@ -48,6 +48,23 @@ fn migrate_legacy_db(handle: &AppHandle, target: &std::path::Path) {
     debug::log("migrated legacy database");
 }
 
+/// 主窗口必须在 `manage(db::Db)` 之后再创建。
+/// 若放在 tauri.conf.json 里，WebView 会先加载页面并调用命令，
+/// 生产包加载很快时就会抢在 setup 的数据库初始化之前，报 “state not managed for field `db`”。
+fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("果子待办")
+        .inner_size(420.0, 680.0)
+        .min_inner_size(360.0, 480.0)
+        .center()
+        .decorations(false)
+        .transparent(true)
+        .resizable(true)
+        .shadow(false)
+        .build()?;
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -75,6 +92,8 @@ pub fn run() {
             let _ = db::tasks::purge_old(&conn);
 
             app.manage(db::Db(Mutex::new(conn)));
+            // 先让主窗口在数据库就绪后再加载页面，避免生产包启动瞬间的竞态
+            create_main_window(&handle)?;
             tray::create(&handle)?;
             quick::register_hotkey(&handle);
             reminder::spawn(handle.clone());

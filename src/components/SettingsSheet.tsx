@@ -389,7 +389,7 @@ export function SettingsSheet() {
             <div className="row-item">
               <Info size={14} color="var(--ink-3)" />
               <div className="row-item__label">
-                果子待办 <span style={{ color: 'var(--ink-3)' }}>v0.2.1</span>
+                果子待办 <span style={{ color: 'var(--ink-3)' }}>v0.2.2</span>
                 <div className="row-item__desc">本地优先，数据只存在你的电脑上</div>
               </div>
             </div>

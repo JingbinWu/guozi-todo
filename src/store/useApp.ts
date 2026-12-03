@@ -97,20 +97,29 @@ export const useApp = create<AppState>()((set, get) => ({
   toast: null,
 
   async init() {
-    try {
-      const [lists, tags, settings] = await Promise.all([
-        api.listLists(),
-        api.listTags(),
-        api.getSettings(),
-      ]);
-      set({ lists, tags, settings: { ...DEFAULT_SETTINGS, ...settings } });
-      await get().refresh();
-      set({ ready: true });
-    } catch (err) {
-      console.error('初始化失败', err);
-      set({ ready: true });
-      get().notify(`初始化失败：${messageOf(err)}`);
+    let lastError: unknown = null;
+    // 生产包页面加载可能早于 Rust setup 完成；失败时短暂重试几次再报错
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const [lists, tags, settings] = await Promise.all([
+          api.listLists(),
+          api.listTags(),
+          api.getSettings(),
+        ]);
+        set({ lists, tags, settings: { ...DEFAULT_SETTINGS, ...settings } });
+        await get().refresh();
+        set({ ready: true });
+        return;
+      } catch (err) {
+        lastError = err;
+        if (attempt < 3) {
+          await new Promise((resolve) => window.setTimeout(resolve, 150 * (attempt + 1)));
+        }
+      }
     }
+    console.error('初始化失败', lastError);
+    set({ ready: true });
+    get().notify(`初始化失败：${messageOf(lastError)}`);
   },
 
   async refresh() {

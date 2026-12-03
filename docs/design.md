@@ -1,13 +1,13 @@
 # 果子待办 · 技术栈与设计方案（v1.0 已实现）
 
-> 状态：v0.2.1 已可编译、可运行，含单元测试、CI 与安装包。
+> 状态：v0.2.2 已可编译、可运行，含单元测试、CI 与安装包。
 > 目标：**轻量、操作简单、页面简洁清新** 的 Windows 桌面待办清单。
 
 ## 0. 快速开始
 
 ```powershell
 # 安装（双击即可，按用户安装、无需管理员）
-todo-app\src-tauri\target\release\bundle\nsis\果子待办_0.2.1_x64-setup.exe
+todo-app\src-tauri\target\release\bundle\nsis\果子待办_0.2.2_x64-setup.exe
 
 # 从源码开发
 cd todo-app
@@ -117,6 +117,7 @@ pnpm tauri build         # 打包
 
 - **Rust 侧是唯一数据源**，前端只通过 `src/lib/api.ts` 发命令，不直接碰文件。
 - 三个窗口共用同一套 store 逻辑；Rust 在每次写操作后广播 `tasks:changed` / `settings:changed`，源窗口也会收到并重新拉取，磁贴与主窗口不会再各说各话。
+- 主窗口在 `setup` 中、数据库 `manage()` 之后用 `WebviewWindowBuilder` 创建（不能写进 `tauri.conf.json`，否则生产包会在数据库就绪前就加载页面，报 `state not managed for field 'db'`）。
 - 主窗口关闭 = 隐藏到托盘（设置项可关，关掉后关闭即退出）；全局快捷键可在设置里改，被占用时自动降级并如实显示。
 - 提醒线程每 30 秒扫一次 `remind_at`，**先发系统通知、成功后才写 `reminded_at`**，再 `emit("reminder:fire")`；发送失败会下一轮重试，不会静默丢失。
 
@@ -332,7 +333,7 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 ## 8. 构建与分发
 
-- `pnpm tauri build` → `src-tauri/target/release/bundle/nsis/果子待办_0.2.1_x64-setup.exe`；
+- `pnpm tauri build` → `src-tauri/target/release/bundle/nsis/果子待办_0.2.2_x64-setup.exe`；
 - 安装标识 `com.guozi.todo`，数据写入 `%APPDATA%\com.guozi.todo\guozi.db`；
 - 按用户安装（`currentUser`），无需管理员权限；
 - WebView2 采用 `downloadBootstrapper`，系统缺失时自动拉起；
@@ -369,7 +370,7 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 ```
 src-tauri/target/release/guozi.exe                                 4.93 MB
-src-tauri/target/release/bundle/nsis/果子待办_0.2.1_x64-setup.exe  1.97 MB
+src-tauri/target/release/bundle/nsis/果子待办_0.2.2_x64-setup.exe  1.97 MB
 ```
 
 ### 9.1 构建期踩过的坑（都已在脚本里规避）

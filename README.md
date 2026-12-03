@@ -125,3 +125,16 @@ src-tauri/src/      托盘、全局快捷键、提醒、窗口事件
 9. 切换深色主题、设置置顶
 10. 导出 JSON 到桌面 → 再「从 JSON 还原」→ 选同一文件 → 数据完整回来（含已完成任务与主题设置）
 11. 主窗口新增/完成一条任务 → 桌面磁贴即时更新
+
+## 代码签名
+
+Windows 安装包已接入 [SignPath Foundation](https://signpath.org/) 为开源项目提供的免费代码签名流程：
+
+- 配置步骤：[docs/signing.md](docs/signing.md)
+- 签名策略：[docs/code-signing-policy.md](docs/code-signing-policy.md)
+
+配置 `SIGNPATH_API_TOKEN` 与相关变量后，Release 工作流会把安装包提交签名并发布签名版；未配置时仍发布未签名安装包。当前 v0.2.1 尚未签名。
+
+## 许可
+
+[MIT](LICENSE)

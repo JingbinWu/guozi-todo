@@ -1,6 +1,6 @@
 [package]
 name = "guozi"
-version = "0.2.0"
+version = "0.2.1"
 description = "果子待办 · 轻量 Windows 桌面待办清单"
 authors = ["果子待办"]
 edition = "2021"

@@ -227,9 +227,15 @@ pub fn update(conn: &Connection, id: &str, patch: &Json) -> rusqlite::Result<Tas
 
 pub fn toggle(conn: &Connection, id: &str, done: bool) -> rusqlite::Result<Task> {
     let ts = now();
+    // completed_at 可以为 NULL，但 updated_at 是 NOT NULL，必须始终写时间戳
     conn.execute(
-        "UPDATE tasks SET status = ?1, completed_at = ?2, updated_at = ?2 WHERE id = ?3",
-        params![if done { 1 } else { 0 }, if done { Some(ts) } else { None }, id],
+        "UPDATE tasks SET status = ?1, completed_at = ?2, updated_at = ?3 WHERE id = ?4",
+        params![
+            if done { 1 } else { 0 },
+            if done { Some(ts.clone()) } else { None },
+            ts,
+            id
+        ],
     )?;
     get(conn, id)
 }
@@ -463,6 +469,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(finished.len(), 1);
+    }
+
+    #[test]
+    fn toggle_back_to_active_keeps_updated_at() {
+        let conn = setup();
+        let task = create(&conn, &draft("跑步")).unwrap();
+        let done = toggle(&conn, &task.id, true).unwrap();
+        assert_eq!(done.status, 1);
+        assert!(done.completed_at.is_some());
+
+        // 回归：取消完成时 updated_at 不能被写成 NULL（NOT NULL 约束）
+        let back = toggle(&conn, &task.id, false).unwrap();
+        assert_eq!(back.status, 0);
+        assert!(back.completed_at.is_none());
+        assert!(!back.updated_at.is_empty());
+
+        let active = all(&conn);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].id, task.id);
     }
 
     #[test]

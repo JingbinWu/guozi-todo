@@ -1,13 +1,13 @@
 # 果子待办 · 技术栈与设计方案（v1.0 已实现）
 
-> 状态：v0.2.0 已可编译、可运行，含单元测试、CI 与安装包。
+> 状态：v0.2.1 已可编译、可运行，含单元测试、CI 与安装包。
 > 目标：**轻量、操作简单、页面简洁清新** 的 Windows 桌面待办清单。
 
 ## 0. 快速开始
 
 ```powershell
 # 安装（双击即可，按用户安装、无需管理员）
-todo-app\src-tauri\target\release\bundle\nsis\果子待办_0.2.0_x64-setup.exe
+todo-app\src-tauri\target\release\bundle\nsis\果子待办_0.2.1_x64-setup.exe
 
 # 从源码开发
 cd todo-app
@@ -332,7 +332,7 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 ## 8. 构建与分发
 
-- `pnpm tauri build` → `src-tauri/target/release/bundle/nsis/果子待办_0.2.0_x64-setup.exe`；
+- `pnpm tauri build` → `src-tauri/target/release/bundle/nsis/果子待办_0.2.1_x64-setup.exe`；
 - 安装标识 `com.guozi.todo`，数据写入 `%APPDATA%\com.guozi.todo\guozi.db`；
 - 按用户安装（`currentUser`），无需管理员权限；
 - WebView2 采用 `downloadBootstrapper`，系统缺失时自动拉起；
@@ -369,7 +369,7 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 ```
 src-tauri/target/release/guozi.exe                                 4.93 MB
-src-tauri/target/release/bundle/nsis/果子待办_0.2.0_x64-setup.exe  1.97 MB
+src-tauri/target/release/bundle/nsis/果子待办_0.2.1_x64-setup.exe  1.97 MB
 ```
 
 ### 9.1 构建期踩过的坑（都已在脚本里规避）

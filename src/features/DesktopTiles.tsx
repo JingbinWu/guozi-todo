@@ -69,13 +69,13 @@ export function DesktopTiles() {
     if (leaving) return;
     setLeaving(task.id);
     window.setTimeout(() => {
-      void api.toggleTask(task.id, true).then(() => {
-        setLeaving(null);
-        void load();
-      }).catch((err) => {
-        setLeaving(null);
-        console.error('完成磁贴任务失败', err);
-      });
+      void api
+        .toggleTask(task.id, true)
+        .then(() => load())
+        .catch(() => {
+          /* 失败时保持磁贴可点，任务会留在列表里 */
+        })
+        .finally(() => setLeaving(null));
     }, 200);
   };
 

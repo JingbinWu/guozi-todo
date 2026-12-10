@@ -11,67 +11,8 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CheckCircle2, Coffee, Sparkles } from 'lucide-react';
 import { useApp } from '../store/useApp';
 import { TaskRow } from './TaskRow';
-import { diffDays, formatMonthDay, todayStr, weekdayCN, parseDateStr, toDateStr } from '../lib/date';
-import type { Task, View } from '../lib/types';
-
-interface Section {
-  key: string;
-  title: string;
-  tasks: Task[];
-  tone?: 'danger';
-}
-
-function buildSections(tasks: Task[], view: View): Section[] {
-  const today = todayStr();
-
-  if (view === 'done') {
-    const groups: Section[] = [
-      { key: 'd0', title: '今天完成', tasks: [] },
-      { key: 'd1', title: '昨天完成', tasks: [] },
-      { key: 'dx', title: '更早', tasks: [] },
-    ];
-    for (const t of tasks) {
-      // 完成时间以 UTC 存储，分组需先转换为本地日期。
-      const day = t.completedAt ? toDateStr(new Date(t.completedAt)) : '';
-      const delta = day ? diffDays(day, today) : 99;
-      if (delta <= 0) groups[0].tasks.push(t);
-      else if (delta === 1) groups[1].tasks.push(t);
-      else groups[2].tasks.push(t);
-    }
-    return groups.filter((g) => g.tasks.length > 0);
-  }
-
-  if (view === 'today') {
-    const overdue = tasks.filter((t) => t.dueDate && t.dueDate < today);
-    const dueToday = tasks.filter((t) => t.dueDate === today);
-    const undated = tasks.filter((t) => !t.dueDate);
-    return [
-      { key: 'overdue', title: '已逾期', tasks: overdue, tone: 'danger' as const },
-      { key: 'today', title: '今天', tasks: dueToday },
-      { key: 'undated', title: '未安排', tasks: undated },
-    ].filter((s) => s.tasks.length > 0);
-  }
-
-  if (view === 'upcoming') {
-    const map = new Map<string, Task[]>();
-    for (const t of tasks) {
-      if (!t.dueDate) continue;
-      const arr = map.get(t.dueDate) ?? [];
-      arr.push(t);
-      map.set(t.dueDate, arr);
-    }
-    return [...map.entries()]
-      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-      .map(([date, list]) => {
-        const delta = diffDays(today, date);
-        const label =
-          delta === 1 ? '明天' : delta < 7 ? weekdayCN(parseDateStr(date)) : formatMonthDay(date);
-        return { key: date, title: label, tasks: list };
-      });
-  }
-
-  return [{ key: 'all', title: '', tasks }];
-}
+import { buildSections } from '../lib/sections';
+import type { View } from '../lib/types';
 
 function EmptyState({ view }: { view: View }) {
   const copy =
@@ -102,7 +43,7 @@ export function TaskList() {
 
   const sectionOf = useMemo(() => {
     const map = new Map<string, string>();
-    for (const s of sections) for (const t of s.tasks) map.set(t.id, s.key);
+    for (const section of sections) for (const task of section.tasks) map.set(task.id, section.key);
     return map;
   }, [sections]);
 

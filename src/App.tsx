@@ -58,9 +58,8 @@ export function App() {
   const openDrawer = useApp((s) => s.openDrawer);
   const settingsOpen = useApp((s) => s.settingsOpen);
   const openSettings = useApp((s) => s.openSettings);
-  const refresh = useApp((s) => s.refresh);
-  const reloadMeta = useApp((s) => s.reloadMeta);
-  const reloadSettings = useApp((s) => s.reloadSettings);
+  const refreshAll = useApp((s) => s.refreshAll);
+  const syncSettings = useApp((s) => s.syncSettings);
   const notify = useApp((s) => s.notify);
   const theme = useApp((s) => s.settings.theme);
   const accent = useApp((s) => s.settings.accent);
@@ -89,7 +88,50 @@ export function App() {
     document.documentElement.dataset.density = density;
   }, [accent, density]);
 
-  // 桌面端：窗口置顶、跨窗口刷新、提醒事件
+  // 窗口置顶：设置变化时立即生效（也与 Rust 侧设置保持一致）
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    (async () => {
+      const { isTauri } = await import('./lib/api');
+      if (!isTauri) return;
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      if (cancelled) return;
+      await getCurrentWindow().setAlwaysOnTop(alwaysOnTop);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, alwaysOnTop]);
+
+  // 最大化时取消窗口外圆角，避免屏幕边缘露出透明缝隙
+  useEffect(() => {
+    if (!ready) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      const { isTauri } = await import('./lib/api');
+      if (!isTauri) return;
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      if (disposed) return;
+      const win = getCurrentWindow();
+      const sync = async () => {
+        try {
+          document.documentElement.dataset.maximized = String(await win.isMaximized());
+        } catch {
+          /* 权限缺失时保持默认圆角 */
+        }
+      };
+      unlisten = await win.onResized(() => void sync());
+      await sync();
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [ready]);
+
+  // 跨窗口同步：任务变了刷新数据，设置变了重新读设置，提醒到了弹提示
   useEffect(() => {
     if (!ready) return;
     let disposed = false;
@@ -98,33 +140,23 @@ export function App() {
     (async () => {
       const { isTauri } = await import('./lib/api');
       if (!isTauri) return;
-      const [{ getCurrentWindow }, { listen }] = await Promise.all([
-        import('@tauri-apps/api/window'),
-        import('@tauri-apps/api/event'),
-      ]);
+      const { listen } = await import('@tauri-apps/api/event');
       if (disposed) return;
 
-      const win = getCurrentWindow();
-      await win.setAlwaysOnTop(alwaysOnTop);
-
-      const syncTasks = () => {
-        void refresh();
-        void reloadMeta().catch((err) => console.error('加载清单与标签失败', err));
-      };
       const unlisteners = await Promise.all([
-        win.listen('tauri://focus', () => {
-          syncTasks();
-          void reloadSettings();
-        }),
-        listen('tasks:changed', syncTasks),
-        listen('settings:changed', () => void reloadSettings()),
+        listen('tasks:changed', () => void refreshAll()),
+        listen('settings:changed', () => void syncSettings()),
         listen<{ title: string }>('reminder:fire', (event) => {
           notify(`提醒：${event.payload.title}`);
-          void refresh();
+          void refreshAll();
         }),
-        listen('shortcut:open', syncTasks),
+        listen('view:today', () => setView('today')),
+        listen('tauri://focus', () => {
+          void refreshAll();
+          void syncSettings();
+        }),
       ]);
-      // 异步注册期间组件可能已卸载，立即释放迟到的监听器。
+      // 异步注册期间可能已卸载，释放迟到的监听器，避免 StrictMode 重复订阅。
       if (disposed) unlisteners.forEach((fn) => fn());
       else cleanups.push(...unlisteners);
     })();
@@ -133,7 +165,7 @@ export function App() {
       disposed = true;
       cleanups.forEach((fn) => fn());
     };
-  }, [ready, refresh, reloadMeta, reloadSettings, notify, alwaysOnTop]);
+  }, [ready, refreshAll, syncSettings, notify, setView]);
 
   // 键盘操作
   useEffect(() => {

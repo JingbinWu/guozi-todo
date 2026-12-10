@@ -9,6 +9,7 @@ import type {
   TaskList,
 } from './types';
 import { addDays, toDateStr, todayStr } from './date';
+import { DEFAULT_SETTINGS } from './defaults';
 
 export const isTauri =
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in (window as unknown as Record<string, unknown>);
@@ -37,15 +38,19 @@ const real = {
   deleteList: (id: string) => invoke<void>('delete_list', { id }),
   listTags: () => invoke<Tag[]>('list_tags'),
   createTag: (name: string) => invoke<Tag>('create_tag', { name }),
+  updateTag: (id: string, patch: Record<string, unknown>) =>
+    invoke<Tag>('update_tag', { id, patch }),
   deleteTag: (id: string) => invoke<void>('delete_tag', { id }),
   getSettings: () => invoke<Settings>('get_settings'),
   setSettings: (patch: Partial<Settings>) => invoke<Settings>('set_settings', { patch }),
+  setShortcut: (shortcut: string) => invoke<Settings>('set_shortcut', { shortcut }),
   resetTilePosition: () => invoke<Settings>('reset_tile_position'),
   resizeDesktop: (width: number, height: number) =>
     invoke<void>('resize_desktop', { width, height }),
   openMain: () => invoke<void>('open_main'),
-  // 桌面端导出必须落盘，返回值才是可展示的文件路径。
-  exportAll: () => invoke<string>('export_to_file'),
+  closeMain: () => invoke<void>('close_main'),
+  exportToFile: () => invoke<string>('export_to_file'),
+  importAll: (payload: string) => invoke<number>('import_all', { payload }),
 };
 
 /* =========================================================================
@@ -60,22 +65,6 @@ interface MockDb {
   tags: Tag[];
   settings: Settings;
 }
-
-const DEFAULT_SETTINGS: Settings = {
-  autostart: false,
-  alwaysOnTop: false,
-  theme: 'system',
-  closeToTray: true,
-  shortcut: 'Alt+Space',
-  accent: 'mint',
-  density: 'normal',
-  tileEnabled: false,
-  tileColumns: 2,
-  tileSource: 'today',
-  tileLayer: 'desktop',
-  tileX: null,
-  tileY: null,
-};
 
 function uid(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -129,7 +118,7 @@ function seed(): MockDb {
     tasks,
     lists: [work, life, study],
     tags: [important, quick],
-    settings: DEFAULT_SETTINGS,
+    settings: { ...DEFAULT_SETTINGS },
   };
 }
 
@@ -366,7 +355,10 @@ const mock = {
     const d = load();
     const list = d.lists.find((x) => x.id === id);
     if (!list) throw new Error('清单不存在');
-    if (typeof patch.name === 'string') list.name = patch.name;
+    if (typeof patch.name === 'string') {
+      const name = patch.name.trim();
+      if (name) list.name = name;
+    }
     if (typeof patch.color === 'string') list.color = patch.color;
     persist();
     return list;
@@ -395,6 +387,20 @@ const mock = {
     return tag;
   },
 
+  async updateTag(id: string, patch: Record<string, unknown>): Promise<Tag> {
+    const d = load();
+    const tag = d.tags.find((x) => x.id === id);
+    if (!tag) throw new Error('标签不存在');
+    if (typeof patch.name === 'string') {
+      const name = patch.name.trim().replace(/^#/, '');
+      if (!name) throw new Error('标签名不能为空');
+      if (d.tags.some((x) => x.id !== id && x.name === name)) throw new Error('已存在同名标签');
+      tag.name = name;
+    }
+    persist();
+    return tag;
+  },
+
   async deleteTag(id: string): Promise<void> {
     const d = load();
     d.tags = d.tags.filter((x) => x.id !== id);
@@ -415,6 +421,16 @@ const mock = {
     return d.settings;
   },
 
+  async setShortcut(shortcut: string): Promise<Settings> {
+    if (!/^[A-Za-z0-9+]+$/.test(shortcut) || !shortcut.includes('+')) {
+      throw new Error('快捷键格式不正确');
+    }
+    const d = load();
+    d.settings = { ...d.settings, shortcut };
+    persist();
+    return d.settings;
+  },
+
   async resetTilePosition(): Promise<Settings> {
     const d = load();
     d.settings.tileX = null;
@@ -431,27 +447,55 @@ const mock = {
     /* 浏览器预览里没有主窗口 */
   },
 
-  async exportAll(): Promise<string> {
+  async closeMain(): Promise<void> {
+    /* 浏览器预览里没有真实窗口 */
+  },
+
+  async exportToFile(): Promise<string> {
     const d = load();
-    const json = JSON.stringify({
-      app: 'qingdaiban',
-      version: 1,
+    const payload = {
+      app: 'guozi',
+      version: 2,
       exportedAt: nowIso(),
       lists: d.lists,
       tags: d.tags,
       tasks: d.tasks.filter((task) => !task.deletedAt).map(({ deletedAt, ...task }) => task),
       settings: d.settings,
-    }, null, 2);
-    const filename = `果子待办-导出-${todayStr().replaceAll('-', '')}-${new Date().toTimeString().slice(0, 8).replaceAll(':', '')}.json`;
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return filename;
+    };
+    const text = JSON.stringify(payload, null, 2);
+    if (typeof document !== 'undefined' && typeof URL !== 'undefined' && 'download' in document.createElement('a')) {
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = '果子待办-导出-预览.json';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return '果子待办-导出-预览.json（浏览器预览）';
+    }
+    return '内存预览数据（未下载）';
+  },
+
+  async importAll(payload: string): Promise<number> {
+    let parsed: { app?: string; tasks?: Task[]; lists?: TaskList[]; tags?: Tag[]; settings?: Settings };
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      throw new Error('文件不是有效的 JSON');
+    }
+    if (parsed.app && parsed.app !== 'guozi' && parsed.app !== 'qingdaiban') {
+      throw new Error('这不是果子待办的导出文件');
+    }
+    db = {
+      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+      lists: Array.isArray(parsed.lists) ? parsed.lists : [],
+      tags: Array.isArray(parsed.tags) ? parsed.tags : [],
+      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+    };
+    persist();
+    return db.tasks.length;
   },
 };
 

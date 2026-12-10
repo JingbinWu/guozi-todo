@@ -1,6 +1,6 @@
 // 把仓库设为公开、加 topics、创建 release 并上传安装包
 // 用法: node tools/publish-release.mjs <owner> <repo> <version> <assetPath>
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
 const [owner, repo, version, assetPath] = process.argv.slice(2);
@@ -47,27 +47,10 @@ const topics = await call(
 console.log('topics ->', topics.status, (topics.json?.names || []).join(','));
 
 // 3. release
-const notes = `首个可运行版本：轻量 Windows 桌面待办清单（Tauri 2 + React 19 + SQLite）。
-
-### 亮点
-
-- 全局 \`Alt+Space\` 快速记录，回车即存
-- **桌面磁贴**：今日任务贴在桌面上，可切「总在最前」；单击完成、双击打开、拖动记住位置
-- 多清单 + 标签、拖拽排序、搜索、撤销删除
-- 到期提醒、托盘常驻、开机自启、每日备份、导出 JSON
-- 6 种强调色、3 档界面密度、深色模式
-
-### 安装
-
-下载 \`果子待办_${version}_x64-setup.exe\`（约 1.95 MB，按用户安装、无需管理员权限）。
-
-未做代码签名，首次运行 SmartScreen 会提示「更多信息 → 仍要运行」。
-
-### 说明
-
-- 依赖系统 WebView2（Windows 10 1803+ 一般已自带）
-- 数据位置：\`%APPDATA%\\com.guozi.todo\\guozi.db\`，每日自动备份保留 7 份
-`;
+const notesPath = new URL(`../docs/release-notes/v${version}.md`, import.meta.url);
+const notes = existsSync(notesPath)
+  ? readFileSync(notesPath, 'utf8')
+  : `果子待办 v${version}。\n\n下载 \`果子待办_${version}_x64-setup.exe\`（按用户安装、无需管理员权限）。\n\n未做代码签名，首次运行 SmartScreen 会提示「更多信息 → 仍要运行」。`;
 
 const rel = await call('POST', `${api}/repos/${owner}/${repo}/releases`, {
   tag_name: `v${version}`,

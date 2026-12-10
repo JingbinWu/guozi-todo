@@ -1,51 +1,42 @@
-name: 果子待办 CI
+name: CI
 
-# 推送代码或提交 PR 时自动检查，也允许手动运行。
+# 主分支和功能分支推送时检查，也支持 PR 和手动运行。
 on:
   push:
     branches:
       - main
       - "codex/**"
   pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
-# 检查任务只读取仓库，不需要写入权限。
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: Windows 检查
+  # 保留远程已有的前端检查及正式测试。
+  frontend:
     runs-on: windows-latest
-    timeout-minutes: 45
-
     steps:
-      - name: 拉取源码
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-      - name: 安装 Node.js
-        uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@v4
         with:
-          node-version: "24"
-          package-manager-cache: false
+          version: 10
 
-      - name: 安装 pnpm
-        run: npm install --global pnpm@11.24.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
 
-      - name: 安装前端依赖
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
 
-      # 与本机验证通过的 Rust 版本保持一致。
-      - name: 安装 Rust
-        run: rustup toolchain install 1.100.0 --profile minimal
-
-      - name: 检查 TypeScript 类型
-        run: pnpm typecheck
-
-      - name: 构建前端
-        run: pnpm build
-
-      - name: 运行 Rust 测试
-        run: cargo +1.100.0 test --manifest-path src-tauri/Cargo.toml --locked
+  # 保留远程已有的 Rust 测试任务。
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features

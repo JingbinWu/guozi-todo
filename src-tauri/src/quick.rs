@@ -1,8 +1,13 @@
+use std::str::FromStr;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+use crate::db;
 use crate::debug::log;
+
+const DEFAULT_SHORTCUT: &str = "Alt+Space";
+const FALLBACK_SHORTCUT: &str = "Ctrl+Shift+Space";
 
 /// 最近一次呼出浮窗的时间戳（毫秒），用于避免「刚显示就被失焦隐藏」
 static LAST_SHOWN_MS: AtomicI64 = AtomicI64::new(0);
@@ -27,38 +32,122 @@ pub fn on_blur(window: &tauri::Window) {
     }
 }
 
-/// 注册全局快捷键：优先 Alt+Space，被系统占用时退到 Ctrl+Shift+Space
-pub fn register_hotkey(app: &AppHandle) {
+fn key_label(code: &Code) -> String {
+    let raw = code.to_string();
+    if let Some(rest) = raw.strip_prefix("Key") {
+        return rest.to_string();
+    }
+    if let Some(rest) = raw.strip_prefix("Digit") {
+        return rest.to_string();
+    }
+    raw
+}
+
+/// 把快捷键格式化成界面上好读的样子（Ctrl+Alt+Space）
+fn pretty(shortcut: &Shortcut) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if shortcut.mods.contains(Modifiers::CONTROL) {
+        parts.push("Ctrl".to_string());
+    }
+    if shortcut.mods.contains(Modifiers::ALT) {
+        parts.push("Alt".to_string());
+    }
+    if shortcut.mods.contains(Modifiers::SHIFT) {
+        parts.push("Shift".to_string());
+    }
+    if shortcut.mods.contains(Modifiers::SUPER) {
+        parts.push("Win".to_string());
+    }
+    parts.push(key_label(&shortcut.key));
+    parts.join("+")
+}
+
+fn register_one(app: &AppHandle, shortcut: &Shortcut) -> Result<(), String> {
     let handle = app.clone();
-    let primary = Shortcut::new(Some(Modifiers::ALT), Code::Space);
-    let registered = app
-        .global_shortcut()
-        .on_shortcut(primary, move |_app, _shortcut, event| {
+    let label = pretty(shortcut);
+    app.global_shortcut()
+        .on_shortcut(shortcut.clone(), move |_app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                log("hotkey Alt+Space pressed");
+                log(format!("hotkey {label} pressed"));
                 toggle(&handle);
             }
-        });
+        })
+        .map_err(|err| err.to_string())
+}
 
-    match registered {
-        Ok(()) => log("registered Alt+Space"),
+/// 注册设置里的快捷键；被占用时自动退到 `Ctrl+Shift+Space`。
+/// 返回真正生效的组合键（已格式化）。
+pub fn apply_shortcut(app: &AppHandle, spec: &str) -> Result<String, String> {
+    let preferred =
+        Shortcut::from_str(spec).map_err(|err| format!("无法识别的快捷键「{spec}」：{err}"))?;
+    let _ = app.global_shortcut().unregister_all();
+
+    if register_one(app, &preferred).is_ok() {
+        return Ok(pretty(&preferred));
+    }
+
+    let fallback = Shortcut::from_str(FALLBACK_SHORTCUT).expect("备用快捷键应始终可解析");
+    if fallback == preferred {
+        return Err(format!("快捷键 {spec} 已被其他程序占用"));
+    }
+    if register_one(app, &fallback).is_ok() {
+        return Ok(pretty(&fallback));
+    }
+    Err("快捷键注册失败，可能被其他程序占用".to_string())
+}
+
+/// 启动时按设置注册；如果降级了，把真实生效的组合写回设置，界面与托盘才不会说谎。
+pub fn register_hotkey(app: &AppHandle) {
+    let preferred = {
+        let state = app.state::<db::Db>();
+        let guard = state.0.lock();
+        match guard {
+            Ok(conn) => db::settings::load(&conn)
+                .map(|settings| settings.shortcut)
+                .unwrap_or_else(|_| DEFAULT_SHORTCUT.to_string()),
+            Err(_) => DEFAULT_SHORTCUT.to_string(),
+        }
+    };
+
+    match apply_shortcut(app, &preferred) {
+        Ok(actual) => {
+            log(format!("registered {actual}"));
+            if actual != preferred {
+                let saved = persist_shortcut(app, &actual);
+                log(format!("shortcut fell back to {actual} (saved={saved:?})"));
+            }
+        }
         Err(err) => {
-            log(format!("Alt+Space 注册失败: {err}，改用 Ctrl+Shift+Space"));
-            let handle = app.clone();
-            let fallback = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-            match app
-                .global_shortcut()
-                .on_shortcut(fallback, move |_app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        log("hotkey Ctrl+Shift+Space pressed");
-                        toggle(&handle);
+            log(format!("快捷键注册失败: {err}"));
+            // 设置里的组合键无法解析/被占用时，至少保证默认快捷键可用
+            if preferred != DEFAULT_SHORTCUT {
+                match apply_shortcut(app, DEFAULT_SHORTCUT) {
+                    Ok(actual) => {
+                        log(format!("已回退默认快捷键 {actual}"));
+                        let _ = persist_shortcut(app, &actual);
                     }
-                }) {
-                Ok(()) => log("registered Ctrl+Shift+Space"),
-                Err(err) => log(format!("备用快捷键注册失败: {err}")),
+                    Err(err) => log(format!("默认快捷键同样不可用: {err}")),
+                }
             }
         }
     }
+}
+
+fn persist_shortcut(app: &AppHandle, shortcut: &str) -> Option<()> {
+    let state = app.state::<db::Db>();
+    let conn = state.0.lock().ok()?;
+    db::settings::save(&conn, &serde_json::json!({ "shortcut": shortcut })).ok()?;
+    drop(conn);
+    let _ = app.emit("settings:changed", ());
+    Some(())
+}
+
+/// 从设置界面修改快捷键：成功返回最终生效的组合键。
+pub fn set_shortcut(app: &AppHandle, spec: &str) -> Result<String, String> {
+    let actual = apply_shortcut(app, spec)?;
+    persist_shortcut(app, &actual)
+        .ok_or_else(|| "快捷键已生效，但写入设置失败".to_string())?;
+    Ok(actual)
 }
 
 pub fn toggle(app: &AppHandle) {

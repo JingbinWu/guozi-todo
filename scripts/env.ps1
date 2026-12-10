@@ -1,15 +1,33 @@
-# 设置构建环境：仓库内自带的 Rust 工具链 + MSVC/Windows SDK 编译环境
+# 设置构建环境。
+# 优先使用仓库自带的 .toolchain；没有时回退到用户目录的 Rust 工具链（rustup 默认安装位置）。
 # 用法： . .\scripts\env.ps1
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $toolchain = Join-Path $repoRoot '.toolchain'
 
-$env:RUSTUP_HOME = Join-Path $toolchain 'rustup'
-$env:CARGO_HOME = Join-Path $toolchain 'cargo'
+if ((Test-Path (Join-Path $toolchain 'cargo\bin\cargo.exe')) -or (Test-Path (Join-Path $toolchain 'rustup\toolchains'))) {
+    $env:RUSTUP_HOME = Join-Path $toolchain 'rustup'
+    $env:CARGO_HOME = Join-Path $toolchain 'cargo'
+} else {
+    # 仓库没有附带工具链（.toolchain 被 .gitignore 忽略），用本机 rustup 安装位置
+    $env:RUSTUP_HOME = Join-Path $env:USERPROFILE '.rustup'
+    $env:CARGO_HOME = Join-Path $env:USERPROFILE '.cargo'
+}
 
 if ($env:PATH -notlike "*$env:CARGO_HOME\bin*") {
     $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
+}
+
+# 没有全局 pnpm 时用 corepack 垫片，这样 tauri 的 beforeDevCommand（pnpm dev）也能正常工作
+if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+    if (Get-Command corepack -ErrorAction SilentlyContinue) {
+        $shimDir = Join-Path $repoRoot '.tmp\bin'
+        New-Item -ItemType Directory -Force -Path $shimDir | Out-Null
+        Set-Content -Path (Join-Path $shimDir 'pnpm.cmd') -Value "@echo off`r`ncorepack pnpm %*" -Encoding ASCII
+        $env:PATH = "$shimDir;$env:PATH"
+        Write-Host "pnpm        = $shimDir\pnpm.cmd (via corepack)"
+    }
 }
 
 # 链接器的临时目录固定到仓库内，避免系统 TEMP 的偶发锁冲突
@@ -46,4 +64,4 @@ Write-Host "RUSTUP_HOME = $env:RUSTUP_HOME"
 Write-Host "CARGO_HOME  = $env:CARGO_HOME"
 $linkCmd = (Get-Command link.exe -ErrorAction SilentlyContinue).Source
 Write-Host "link.exe    = $linkCmd"
-try { cargo --version } catch { Write-Warning '未找到 cargo' }
+try { cargo --version } catch { Write-Warning '未找到 cargo：请安装 Rust，或把 .toolchain 放回仓库' }

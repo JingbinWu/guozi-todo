@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl};
 use tauri::WebviewWindowBuilder;
 
@@ -7,6 +7,10 @@ use crate::models::Settings;
 
 /// 拖动时不要每个事件都写库
 static LAST_SAVE_MS: AtomicI64 = AtomicI64::new(0);
+/// 拖动的最后位置（节流期间可能还有新事件，落地时以这里为准）
+static LAST_X: AtomicI32 = AtomicI32::new(0);
+static LAST_Y: AtomicI32 = AtomicI32::new(0);
+static TRAILING_SAVE_RUNNING: AtomicBool = AtomicBool::new(false);
 
 fn now_ms() -> i64 {
     chrono::Local::now().timestamp_millis()
@@ -74,14 +78,33 @@ fn place(window: &tauri::WebviewWindow, settings: &Settings) {
     }
 }
 
-/// 记录磁贴窗口位置（节流 700ms）
+/// 记录磁贴窗口位置：拖动过程中节流写入，停止拖动后再补写一次最终位置，
+/// 避免「松手太快导致最后几十像素没保存」。
 pub fn save_position(app: &AppHandle, x: i32, y: i32) {
+    LAST_X.store(x, Ordering::Relaxed);
+    LAST_Y.store(y, Ordering::Relaxed);
     let now = now_ms();
+
     if now - LAST_SAVE_MS.load(Ordering::Relaxed) < 700 {
+        if !TRAILING_SAVE_RUNNING.swap(true, Ordering::Relaxed) {
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(750));
+                let x = LAST_X.load(Ordering::Relaxed);
+                let y = LAST_Y.load(Ordering::Relaxed);
+                LAST_SAVE_MS.store(now_ms(), Ordering::Relaxed);
+                TRAILING_SAVE_RUNNING.store(false, Ordering::Relaxed);
+                write_position(&handle, x, y);
+            });
+        }
         return;
     }
-    LAST_SAVE_MS.store(now, Ordering::Relaxed);
 
+    LAST_SAVE_MS.store(now, Ordering::Relaxed);
+    write_position(app, x, y);
+}
+
+fn write_position(app: &AppHandle, x: i32, y: i32) {
     let state = app.state::<crate::db::Db>();
     let guard = state.0.lock();
     if let Ok(conn) = guard {

@@ -3,12 +3,10 @@ import { Menu, Minus, Search, Settings2, X } from 'lucide-react';
 import { useApp } from '../store/useApp';
 import { isTauri } from '../lib/api';
 
-async function windowAction(action: 'minimize' | 'hide') {
+async function minimizeWindow() {
   if (!isTauri) return;
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
-  const win = getCurrentWindow();
-  if (action === 'minimize') await win.minimize();
-  else await win.hide();
+  await getCurrentWindow().minimize();
 }
 
 export function TitleBar() {
@@ -21,6 +19,8 @@ export function TitleBar() {
   const query = useApp((s) => s.query);
   const setQuery = useApp((s) => s.setQuery);
   const refresh = useApp((s) => s.refresh);
+  const closeMain = useApp((s) => s.closeMain);
+  const closeToTray = useApp((s) => s.settings.closeToTray);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -79,10 +79,14 @@ export function TitleBar() {
             >
               <Settings2 size={14} />
             </button>
-            <button className="icon-btn" title="最小化" onClick={() => void windowAction('minimize')}>
+            <button className="icon-btn" title="最小化" onClick={() => void minimizeWindow()}>
               <Minus size={14} />
             </button>
-            <button className="icon-btn icon-btn--close" title="收起到托盘" onClick={() => void windowAction('hide')}>
+            <button
+              className="icon-btn icon-btn--close"
+              title={closeToTray ? '收起到托盘' : '退出果子待办'}
+              onClick={() => void closeMain()}
+            >
               <X size={14} />
             </button>
           </div>

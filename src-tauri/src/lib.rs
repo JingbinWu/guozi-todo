@@ -127,6 +127,8 @@ pub fn run() {
             cmd::toggle_task,
             cmd::delete_task,
             cmd::restore_task,
+            cmd::delete_tasks,
+            cmd::restore_tasks,
             cmd::reorder_task,
             cmd::list_lists,
             cmd::create_list,

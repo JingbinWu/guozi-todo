@@ -8,7 +8,7 @@ import type {
   TaskFilter,
   TaskList,
 } from './types';
-import { addDays, todayStr } from './date';
+import { addDays, toDateStr, todayStr } from './date';
 
 export const isTauri =
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in (window as unknown as Record<string, unknown>);
@@ -26,6 +26,8 @@ const real = {
   toggleTask: (id: string, done: boolean) => invoke<Task>('toggle_task', { id, done }),
   deleteTask: (id: string) => invoke<void>('delete_task', { id }),
   restoreTask: (id: string) => invoke<void>('restore_task', { id }),
+  deleteTasks: (ids: string[]) => invoke<string[]>('delete_tasks', { ids }),
+  restoreTasks: (ids: string[]) => invoke<void>('restore_tasks', { ids }),
   reorderTask: (id: string, beforeId: string | null) =>
     invoke<void>('reorder_task', { id, beforeId }),
   listLists: () => invoke<TaskList[]>('list_lists'),
@@ -42,7 +44,8 @@ const real = {
   resizeDesktop: (width: number, height: number) =>
     invoke<void>('resize_desktop', { width, height }),
   openMain: () => invoke<void>('open_main'),
-  exportAll: () => invoke<string>('export_all'),
+  // 桌面端导出必须落盘，返回值才是可展示的文件路径。
+  exportAll: () => invoke<string>('export_to_file'),
 };
 
 /* =========================================================================
@@ -52,7 +55,7 @@ const real = {
 const STORE_KEY = 'guozi.preview.v1';
 
 interface MockDb {
-  tasks: Task[];
+  tasks: (Task & { deletedAt?: string | null })[];
   lists: TaskList[];
   tags: Tag[];
   settings: Settings;
@@ -176,15 +179,16 @@ function sortTasks(list: Task[], view: string): Task[] {
 
 function mockCounts(d: MockDb): Counts {
   const t = todayStr();
-  const active = d.tasks.filter((x) => x.status === 0);
+  const visible = d.tasks.filter((x) => !x.deletedAt);
+  const active = visible.filter((x) => x.status === 0);
   const lists: Record<string, number> = {};
   for (const l of d.lists) lists[l.id] = active.filter((x) => x.listId === l.id).length;
   return {
     today: active.filter((x) => !x.dueDate || x.dueDate <= t).length,
-    doneToday: d.tasks.filter((x) => x.status === 1 && (x.completedAt ?? '').slice(0, 10) === t).length,
+    doneToday: visible.filter((x) => x.status === 1 && x.completedAt && toDateStr(new Date(x.completedAt)) === t).length,
     upcoming: active.filter((x) => !!x.dueDate && x.dueDate > t).length,
     all: active.length,
-    done: d.tasks.filter((x) => x.status === 1).length,
+    done: visible.filter((x) => x.status === 1).length,
     lists,
   };
 }
@@ -193,7 +197,7 @@ const mock = {
   async listTasks(filter: TaskFilter): Promise<Task[]> {
     const d = load();
     const t = todayStr();
-    let rows = d.tasks.filter((x) => (filter.view === 'done' ? x.status === 1 : x.status === 0));
+    let rows = d.tasks.filter((x) => !x.deletedAt && (filter.view === 'done' ? x.status === 1 : x.status === 0));
     if (filter.view === 'today') rows = rows.filter((x) => !x.dueDate || x.dueDate <= t);
     if (filter.view === 'upcoming') rows = rows.filter((x) => !!x.dueDate && x.dueDate > t);
     if (filter.listId) rows = rows.filter((x) => x.listId === filter.listId);
@@ -214,7 +218,7 @@ const mock = {
   async createTask(draft: TaskDraft): Promise<Task> {
     const d = load();
     const sameScope = d.tasks.filter(
-      (x) => x.status === 0 && (x.listId ?? null) === (draft.listId ?? null),
+      (x) => !x.deletedAt && x.status === 0 && (x.listId ?? null) === (draft.listId ?? null),
     );
     const maxOrder = sameScope.reduce((m, x) => Math.max(m, x.sortOrder), 0);
     const task: Task = {
@@ -286,12 +290,44 @@ const mock = {
 
   async deleteTask(id: string): Promise<void> {
     const d = load();
-    d.tasks = d.tasks.filter((x) => x.id !== id);
+    const task = d.tasks.find((x) => x.id === id);
+    if (task) task.deletedAt = task.updatedAt = nowIso();
     persist();
   },
 
   async restoreTask(id: string): Promise<void> {
-    void id;
+    const task = load().tasks.find((x) => x.id === id);
+    if (task) {
+      task.deletedAt = null;
+      task.updatedAt = nowIso();
+      persist();
+    }
+  },
+
+  // 预览与桌面端采用相同的软删除、批量撤销语义。
+  async deleteTasks(ids: string[]): Promise<string[]> {
+    const wanted = new Set(ids);
+    const deleted: string[] = [];
+    const ts = nowIso();
+    for (const task of load().tasks) {
+      if (wanted.has(task.id) && !task.deletedAt) {
+        task.deletedAt = task.updatedAt = ts;
+        deleted.push(task.id);
+      }
+    }
+    persist();
+    return deleted;
+  },
+
+  async restoreTasks(ids: string[]): Promise<void> {
+    const wanted = new Set(ids);
+    for (const task of load().tasks) {
+      if (wanted.has(task.id) && task.deletedAt) {
+        task.deletedAt = null;
+        task.updatedAt = nowIso();
+      }
+    }
+    persist();
   },
 
   async reorderTask(id: string, beforeId: string | null): Promise<void> {
@@ -299,7 +335,7 @@ const mock = {
     const task = d.tasks.find((x) => x.id === id);
     if (!task) return;
     const siblings = d.tasks
-      .filter((x) => x.id !== id && x.status === task.status && (x.listId ?? null) === (task.listId ?? null))
+      .filter((x) => !x.deletedAt && x.id !== id && x.status === task.status && (x.listId ?? null) === (task.listId ?? null))
       .sort((a, b) => a.sortOrder - b.sortOrder);
     const idx = beforeId ? siblings.findIndex((x) => x.id === beforeId) : siblings.length;
     const prev = idx > 0 ? siblings[idx - 1].sortOrder : 0;
@@ -397,7 +433,25 @@ const mock = {
 
   async exportAll(): Promise<string> {
     const d = load();
-    return JSON.stringify({ exportedAt: nowIso(), ...d }, null, 2);
+    const json = JSON.stringify({
+      app: 'qingdaiban',
+      version: 1,
+      exportedAt: nowIso(),
+      lists: d.lists,
+      tags: d.tags,
+      tasks: d.tasks.filter((task) => !task.deletedAt).map(({ deletedAt, ...task }) => task),
+      settings: d.settings,
+    }, null, 2);
+    const filename = `果子待办-导出-${todayStr().replaceAll('-', '')}-${new Date().toTimeString().slice(0, 8).replaceAll(':', '')}.json`;
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return filename;
   },
 };
 

@@ -34,10 +34,7 @@ export function QuickAddWindow() {
     setSaving(true);
     try {
       await api.createTask({ title, dueDate: todayStr() });
-      if (isTauri) {
-        const { emit } = await import('@tauri-apps/api/event');
-        await emit('tasks:changed');
-      }
+      // 写入命令已由 Rust 统一广播，避免重复通知其他窗口。
       setValue('');
       await hideWindow();
     } catch (err) {

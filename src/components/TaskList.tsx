@@ -11,7 +11,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CheckCircle2, Coffee, Sparkles } from 'lucide-react';
 import { useApp } from '../store/useApp';
 import { TaskRow } from './TaskRow';
-import { diffDays, formatMonthDay, todayStr, weekdayCN, parseDateStr } from '../lib/date';
+import { diffDays, formatMonthDay, todayStr, weekdayCN, parseDateStr, toDateStr } from '../lib/date';
 import type { Task, View } from '../lib/types';
 
 interface Section {
@@ -31,7 +31,8 @@ function buildSections(tasks: Task[], view: View): Section[] {
       { key: 'dx', title: '更早', tasks: [] },
     ];
     for (const t of tasks) {
-      const day = (t.completedAt ?? '').slice(0, 10);
+      // 完成时间以 UTC 存储，分组需先转换为本地日期。
+      const day = t.completedAt ? toDateStr(new Date(t.completedAt)) : '';
       const delta = day ? diffDays(day, today) : 99;
       if (delta <= 0) groups[0].tasks.push(t);
       else if (delta === 1) groups[1].tasks.push(t);
@@ -94,6 +95,7 @@ function EmptyState({ view }: { view: View }) {
 export function TaskList() {
   const tasks = useApp((s) => s.tasks);
   const view = useApp((s) => s.view);
+  const loading = useApp((s) => s.loading);
   const reorder = useApp((s) => s.reorder);
 
   const sections = useMemo(() => buildSections(tasks, view), [tasks, view]);
@@ -114,6 +116,9 @@ export function TaskList() {
     if (from && from === to) void reorder(String(active.id), String(over.id));
   };
 
+  if (tasks.length === 0 && loading) {
+    return <div className="empty" role="status">正在加载任务…</div>;
+  }
   if (tasks.length === 0) return <EmptyState view={view} />;
 
   return (

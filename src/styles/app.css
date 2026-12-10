@@ -275,6 +275,106 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+/* 当前结果的批量操作与标题对齐，不改变原有单列布局。 */
+.header__heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header__heading .header__title {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.header__count {
+  white-space: nowrap;
+}
+
+.header__clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.header__clear:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.header__clear:disabled,
+.task__delete:disabled,
+.delete-dialog button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.header__clear:focus-visible,
+.task__delete:focus-visible,
+.delete-dialog button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 原生对话框提供焦点约束和 Esc 取消，避免误触后台快捷键。 */
+.delete-dialog {
+  width: min(320px, calc(100vw - 40px));
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.delete-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.delete-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.delete-dialog p {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.delete-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.delete-dialog__actions button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+}
+
+.delete-dialog__actions .delete-dialog__confirm {
+  color: #fff;
+  background: #a74230;
+  border-color: #a74230;
+}
+
 .progress {
   margin-top: 12px;
   height: 3px;
@@ -389,7 +489,8 @@ textarea {
 .task {
   position: relative;
   display: grid;
-  grid-template-columns: 20px 1fr auto;
+  /* 勾选、正文、原有操作、常驻删除各占一列，避免删除按钮另起一行。 */
+  grid-template-columns: 20px 1fr auto 24px;
   gap: 10px;
   align-items: start;
   padding: 9px 8px;
@@ -567,6 +668,23 @@ textarea {
 
 .task__tail .icon-btn:hover {
   color: var(--ink);
+}
+
+/* 常驻删除入口；日期和详情仍保持原有的悬停显示。 */
+.task__delete {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--ink-2);
+}
+
+.task__delete:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.task:focus-within .task__tail {
+  opacity: 1;
 }
 
 .task__tail .icon-btn.danger:hover {
@@ -899,6 +1017,8 @@ textarea {
 .sheet {
   width: 100%;
   max-height: 88%;
+  /* 设置较多时在面板内滚动，保证底部的导出操作可达。 */
+  overflow-y: auto;
   background: var(--canvas);
   border-top-left-radius: var(--r-lg);
   border-top-right-radius: var(--r-lg);
@@ -908,6 +1028,10 @@ textarea {
   display: flex;
   flex-direction: column;
   animation: slideup 200ms var(--ease);
+}
+
+.sheet > * {
+  flex-shrink: 0;
 }
 
 @keyframes slideup {

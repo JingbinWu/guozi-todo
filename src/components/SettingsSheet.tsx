@@ -254,7 +254,7 @@ export function SettingsSheet() {
           <Download size={14} color="var(--ink-3)" />
           <div className="row-item__label">
             导出为 JSON
-            <div className="row-item__desc">备份到桌面，可随时还原</div>
+            <div className="row-item__desc">导出完整任务与设置，保存为本地文件</div>
           </div>
         </button>
 

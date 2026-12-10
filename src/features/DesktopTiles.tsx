@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { api, isTauri } from '../lib/api';
 import type { Settings, Task, TaskList } from '../lib/types';
@@ -18,28 +18,41 @@ export function DesktopTiles() {
   const [leaving, setLeaving] = useState<string | null>(null);
   const [hover, setHover] = useState(false);
 
+  const loadVersion = useRef(0);
   const load = useCallback(async () => {
-    const [s, l] = await Promise.all([api.getSettings(), api.listLists()]);
-    const t = await api.listTasks({ view: s.tileSource === 'all' ? 'all' : 'today' });
-    setSettings(s);
-    setLists(l);
-    setTasks(t);
+    const version = ++loadVersion.current;
+    try {
+      const [s, l] = await Promise.all([api.getSettings(), api.listLists()]);
+      const t = await api.listTasks({ view: s.tileSource === 'all' ? 'all' : 'today' });
+      // 设置和任务必须来自同一轮加载，忽略迟到的旧响应。
+      if (version !== loadVersion.current) return;
+      setSettings(s);
+      setLists(l);
+      setTasks(t);
+    } catch (err) {
+      console.error('刷新磁贴失败', err);
+    }
   }, []);
 
   useEffect(() => {
     void load();
     if (!isTauri) return;
-    let dispose: (() => void) | undefined;
+    let disposed = false;
+    const cleanups: (() => void)[] = [];
     (async () => {
       const { listen } = await import('@tauri-apps/api/event');
-      const unTasks = await listen('tasks:changed', () => void load());
-      const unSettings = await listen('settings:changed', () => void load());
-      dispose = () => {
-        unTasks();
-        unSettings();
-      };
+      const unlisteners = await Promise.all([
+        listen('tasks:changed', () => void load()),
+        listen('settings:changed', () => void load()),
+      ]);
+      if (disposed) unlisteners.forEach((fn) => fn());
+      else cleanups.push(...unlisteners);
     })();
-    return () => dispose?.();
+    return () => {
+      disposed = true;
+      loadVersion.current++;
+      cleanups.forEach((fn) => fn());
+    };
   }, [load]);
 
   const cols = Math.min(Math.max(settings?.tileColumns ?? 2, 1), 4);
@@ -59,6 +72,9 @@ export function DesktopTiles() {
       void api.toggleTask(task.id, true).then(() => {
         setLeaving(null);
         void load();
+      }).catch((err) => {
+        setLeaving(null);
+        console.error('完成磁贴任务失败', err);
       });
     }, 200);
   };

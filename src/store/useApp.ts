@@ -33,6 +33,8 @@ const DEFAULT_SETTINGS: Settings = {
 
 interface AppState {
   ready: boolean;
+  loading: boolean;
+  deleting: boolean;
   tasks: Task[];
   lists: TaskList[];
   tags: Tag[];
@@ -51,6 +53,7 @@ interface AppState {
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   reloadMeta: () => Promise<void>;
+  reloadSettings: () => Promise<void>;
   setView: (view: View) => void;
   setListFilter: (id: string | null) => void;
   setTagFilter: (id: string | null) => void;
@@ -60,6 +63,7 @@ interface AppState {
   toggle: (id: string) => Promise<void>;
   update: (id: string, patch: Record<string, unknown>) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  removeMany: (ids: string[]) => Promise<boolean>;
   reorder: (id: string, beforeId: string | null) => Promise<void>;
   addList: (name: string, color?: string) => Promise<void>;
   removeList: (id: string) => Promise<void>;
@@ -84,8 +88,13 @@ function filterOf(state: AppState) {
   };
 }
 
+// 只允许最新筛选条件下的最新请求回写，避免旧响应覆盖新视图。
+let refreshVersion = 0;
+
 export const useApp = create<AppState>()((set, get) => ({
   ready: false,
+  loading: false,
+  deleting: false,
   tasks: [],
   lists: [],
   tags: [],
@@ -118,20 +127,39 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   async refresh() {
-    const state = get();
+    const version = ++refreshVersion;
+    const filter = filterOf(get());
+    const key = JSON.stringify(filter);
+    const current = () => version === refreshVersion && key === JSON.stringify(filterOf(get()));
+    set({ loading: true });
     try {
-      const [tasks, counts] = await Promise.all([api.listTasks(filterOf(state)), api.getCounts()]);
-      set({ tasks, counts });
-      const stillThere = tasks.some((t) => t.id === state.selectedId);
-      if (!stillThere) set({ selectedId: null });
+      const [tasks, counts] = await Promise.all([api.listTasks(filter), api.getCounts()]);
+      if (!current()) return;
+      set((state) => ({
+        tasks,
+        counts,
+        selectedId: tasks.some((t) => t.id === state.selectedId) ? state.selectedId : null,
+      }));
     } catch (err) {
       console.error('加载任务失败', err);
+      if (current()) get().notify('加载任务失败，请重试');
+    } finally {
+      if (current()) set({ loading: false });
     }
   },
 
   async reloadMeta() {
     const [lists, tags] = await Promise.all([api.listLists(), api.listTags()]);
     set({ lists, tags });
+  },
+
+  async reloadSettings() {
+    try {
+      const settings = await api.getSettings();
+      set({ settings: { ...DEFAULT_SETTINGS, ...settings } });
+    } catch (err) {
+      console.error('加载设置失败', err);
+    }
   },
 
   setView(view) {
@@ -150,7 +178,8 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   setQuery(query) {
-    set({ query });
+    // 搜索有防抖，等待新结果期间禁止按旧列表执行批量删除。
+    set({ query, loading: true });
   },
 
   select(selectedId) {
@@ -192,6 +221,7 @@ export const useApp = create<AppState>()((set, get) => ({
       await get().refresh();
     } catch (err) {
       console.error(err);
+      get().notify('修改完成状态失败，请重试');
       await get().refresh();
     }
   },
@@ -202,24 +232,39 @@ export const useApp = create<AppState>()((set, get) => ({
       await get().refresh();
     } catch (err) {
       console.error(err);
+      get().notify('保存任务失败，请重试');
     }
   },
 
   async remove(id) {
-    const target = get().tasks.find((t) => t.id === id);
-    set({ tasks: get().tasks.filter((t) => t.id !== id) });
+    await get().removeMany([id]);
+  },
+
+  async removeMany(ids) {
+    if (!ids.length || get().deleting) return false;
+    set({ deleting: true });
     try {
-      await api.deleteTask(id);
+      const deleted = await api.deleteTasks([...new Set(ids)]);
       await get().refresh();
-      if (target) {
-        get().notify('已删除', '撤销', async () => {
-          await api.restoreTask(id);
-          await get().refresh();
+      if (deleted.length) {
+        get().notify(deleted.length === 1 ? '已删除' : `已删除 ${deleted.length} 项任务`, '撤销', async () => {
+          try {
+            await api.restoreTasks(deleted);
+            await get().refresh();
+            get().notify(`已恢复 ${deleted.length} 项任务`);
+          } catch (err) {
+            console.error(err);
+            get().notify('撤销失败，请重试');
+          }
         });
       }
+      return true;
     } catch (err) {
       console.error(err);
-      await get().refresh();
+      get().notify('删除失败，任务未删除');
+      return false;
+    } finally {
+      set({ deleting: false });
     }
   },
 

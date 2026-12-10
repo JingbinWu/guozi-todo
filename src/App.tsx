@@ -59,6 +59,8 @@ export function App() {
   const settingsOpen = useApp((s) => s.settingsOpen);
   const openSettings = useApp((s) => s.openSettings);
   const refresh = useApp((s) => s.refresh);
+  const reloadMeta = useApp((s) => s.reloadMeta);
+  const reloadSettings = useApp((s) => s.reloadSettings);
   const notify = useApp((s) => s.notify);
   const theme = useApp((s) => s.settings.theme);
   const accent = useApp((s) => s.settings.accent);
@@ -105,24 +107,33 @@ export function App() {
       const win = getCurrentWindow();
       await win.setAlwaysOnTop(alwaysOnTop);
 
-      const unFocus = await win.listen('tauri://focus', () => void refresh());
-      const unChanged = await listen('tasks:changed', () => void refresh());
-      const unReminder = await listen<{ title: string }>('reminder:fire', (event) => {
-        notify(`提醒：${event.payload.title}`);
+      const syncTasks = () => {
         void refresh();
-      });
-      const unShortcut = await listen('shortcut:open', () => {
-        /* 主窗口被唤起时刷新即可 */
-        void refresh();
-      });
-      cleanups.push(unFocus, unChanged, unReminder, unShortcut);
+        void reloadMeta().catch((err) => console.error('加载清单与标签失败', err));
+      };
+      const unlisteners = await Promise.all([
+        win.listen('tauri://focus', () => {
+          syncTasks();
+          void reloadSettings();
+        }),
+        listen('tasks:changed', syncTasks),
+        listen('settings:changed', () => void reloadSettings()),
+        listen<{ title: string }>('reminder:fire', (event) => {
+          notify(`提醒：${event.payload.title}`);
+          void refresh();
+        }),
+        listen('shortcut:open', syncTasks),
+      ]);
+      // 异步注册期间组件可能已卸载，立即释放迟到的监听器。
+      if (disposed) unlisteners.forEach((fn) => fn());
+      else cleanups.push(...unlisteners);
     })();
 
     return () => {
       disposed = true;
       cleanups.forEach((fn) => fn());
     };
-  }, [ready, refresh, notify, alwaysOnTop]);
+  }, [ready, refresh, reloadMeta, reloadSettings, notify, alwaysOnTop]);
 
   // 键盘操作
   useEffect(() => {

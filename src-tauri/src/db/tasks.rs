@@ -132,6 +132,9 @@ fn set_tags(conn: &Connection, task_id: &str, tags: &[String]) -> rusqlite::Resu
 }
 
 pub fn create(conn: &Connection, draft: &TaskDraft) -> rusqlite::Result<Task> {
+    // 任务和标签关系一起提交，避免标签写入失败后留下半条创建结果。
+    let tx = conn.unchecked_transaction()?;
+    let conn = &tx;
     let id = Uuid::new_v4().to_string();
     let ts = now();
     let order: f64 = conn.query_row(
@@ -160,10 +163,15 @@ pub fn create(conn: &Connection, draft: &TaskDraft) -> rusqlite::Result<Task> {
         set_tags(conn, &id, tags)?;
     }
 
-    get(conn, &id)
+    let task = get(conn, &id)?;
+    tx.commit()?;
+    Ok(task)
 }
 
 pub fn update(conn: &Connection, id: &str, patch: &Json) -> rusqlite::Result<Task> {
+    // 字段修改和标签替换保持原子性，任一步失败都回滚。
+    let tx = conn.unchecked_transaction()?;
+    let conn = &tx;
     let mut sets: Vec<String> = Vec::new();
     let mut values: Vec<Value> = Vec::new();
 
@@ -211,14 +219,17 @@ pub fn update(conn: &Connection, id: &str, patch: &Json) -> rusqlite::Result<Tas
         set_tags(conn, id, &tag_ids)?;
     }
 
-    get(conn, id)
+    let task = get(conn, id)?;
+    tx.commit()?;
+    Ok(task)
 }
 
 pub fn toggle(conn: &Connection, id: &str, done: bool) -> rusqlite::Result<Task> {
     let ts = now();
     conn.execute(
-        "UPDATE tasks SET status = ?1, completed_at = ?2, updated_at = ?2 WHERE id = ?3",
-        params![if done { 1 } else { 0 }, if done { Some(ts) } else { None }, id],
+        // 取消完成只清空 completed_at，更新时间始终保留当前时间。
+        "UPDATE tasks SET status = ?1, completed_at = ?2, updated_at = ?3 WHERE id = ?4",
+        params![if done { 1 } else { 0 }, if done { Some(&ts) } else { None }, ts, id],
     )?;
     get(conn, id)
 }
@@ -236,6 +247,34 @@ pub fn restore(conn: &Connection, id: &str) -> rusqlite::Result<()> {
         "UPDATE tasks SET deleted_at = NULL, updated_at = ?1 WHERE id = ?2",
         params![now(), id],
     )?;
+    Ok(())
+}
+
+/// 只删除确认时的任务快照；整批提交，并返回本次实际删除的 ID 供撤销。
+pub fn soft_delete_many(conn: &mut Connection, ids: &[String]) -> rusqlite::Result<Vec<String>> {
+    let tx = conn.transaction()?;
+    let ts = now();
+    let mut deleted = Vec::new();
+    for id in ids {
+        let changed = tx.execute(
+            "UPDATE tasks SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+            params![ts, id],
+        )?;
+        if changed > 0 {
+            deleted.push(id.clone());
+        }
+    }
+    tx.commit()?;
+    Ok(deleted)
+}
+
+/// 批量撤销也使用事务，不恢复本次删除之外的任务。
+pub fn restore_many(conn: &mut Connection, ids: &[String]) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    for id in ids {
+        restore(&tx, id)?;
+    }
+    tx.commit()?;
     Ok(())
 }
 
@@ -380,15 +419,13 @@ pub fn take_due_reminders(conn: &Connection) -> rusqlite::Result<Vec<(String, St
 }
 
 pub fn export_json(conn: &Connection) -> rusqlite::Result<String> {
-    let tasks = list(
-        conn,
-        &TaskFilter {
-            view: "all".to_string(),
-            list_id: None,
-            tag_id: None,
-            q: None,
-        },
-    )?;
+    // 导出不复用视图查询：包含全部未删除任务（含已完成），不受视图条数限制。
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLS} FROM tasks WHERE deleted_at IS NULL ORDER BY created_at ASC, id ASC"
+    ))?;
+    let mut tasks = stmt.query_map([], map_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+    attach_tags(conn, &mut tasks)?;
     let lists = crate::db::lists::list(conn)?;
     let tags = crate::db::tags::list(conn)?;
     let payload = serde_json::json!({
@@ -398,6 +435,7 @@ pub fn export_json(conn: &Connection) -> rusqlite::Result<String> {
         "lists": lists,
         "tags": tags,
         "tasks": tasks,
+        "settings": crate::db::settings::load(conn)?,
     });
     Ok(serde_json::to_string_pretty(&payload).unwrap_or_default())
 }

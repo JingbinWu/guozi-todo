@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Bell, CalendarDays, Check, Flag, MoreHorizontal } from 'lucide-react';
+import { Bell, CalendarDays, Check, Flag, MoreHorizontal, Trash2 } from 'lucide-react';
 import type { Task } from '../lib/types';
 import {
   addDays,
@@ -29,6 +29,8 @@ export function TaskRow({ task, sortable }: { task: Task; sortable: boolean }) {
   const listFilter = useApp((s) => s.listId);
   const tags = useApp((s) => s.tags);
   const toggle = useApp((s) => s.toggle);
+  const remove = useApp((s) => s.remove);
+  const deleting = useApp((s) => s.deleting);
   const update = useApp((s) => s.update);
   const select = useApp((s) => s.select);
 
@@ -55,6 +57,8 @@ export function TaskRow({ task, sortable }: { task: Task; sortable: boolean }) {
   const list = lists.find((l) => l.id === task.listId);
   const taskTags = tags.filter((t) => task.tagIds.includes(t.id));
 
+  // 已完成视图只禁用拖拽，不能连带把内部的恢复和删除按钮标为禁用。
+  const rowAttributes = { ...attributes, 'aria-disabled': undefined };
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -79,7 +83,7 @@ export function TaskRow({ task, sortable }: { task: Task; sortable: boolean }) {
         setDraft(task.title);
         setEditing(true);
       }}
-      {...attributes}
+      {...rowAttributes}
       {...listeners}
       tabIndex={-1}
     >
@@ -171,6 +175,22 @@ export function TaskRow({ task, sortable }: { task: Task; sortable: boolean }) {
           <MoreHorizontal size={14} />
         </button>
       </div>
+
+      {/* 删除独立于悬停菜单显示，一次点击即可删除，并可在提示中撤销。 */}
+      <button
+        className="icon-btn task__delete"
+        title="删除任务"
+        aria-label={`删除任务：${task.title}`}
+        disabled={deleting}
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          void remove(task.id);
+        }}
+      >
+        <Trash2 size={13} />
+      </button>
 
       {menu?.kind === 'date' && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} width={186}>

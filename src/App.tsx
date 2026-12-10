@@ -143,14 +143,22 @@ export function App() {
       const { listen } = await import('@tauri-apps/api/event');
       if (disposed) return;
 
-      const unTasks = await listen('tasks:changed', () => void refreshAll());
-      const unSettings = await listen('settings:changed', () => void syncSettings());
-      const unReminder = await listen<{ title: string }>('reminder:fire', (event) => {
-        notify(`提醒：${event.payload.title}`);
-        void refreshAll();
-      });
-      const unToday = await listen('view:today', () => setView('today'));
-      cleanups.push(unTasks, unSettings, unReminder, unToday);
+      const unlisteners = await Promise.all([
+        listen('tasks:changed', () => void refreshAll()),
+        listen('settings:changed', () => void syncSettings()),
+        listen<{ title: string }>('reminder:fire', (event) => {
+          notify(`提醒：${event.payload.title}`);
+          void refreshAll();
+        }),
+        listen('view:today', () => setView('today')),
+        listen('tauri://focus', () => {
+          void refreshAll();
+          void syncSettings();
+        }),
+      ]);
+      // 异步注册期间可能已卸载，释放迟到的监听器，避免 StrictMode 重复订阅。
+      if (disposed) unlisteners.forEach((fn) => fn());
+      else cleanups.push(...unlisteners);
     })();
 
     return () => {

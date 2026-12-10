@@ -34,6 +34,7 @@ export function QuickAddWindow() {
     setSaving(true);
     try {
       await api.createTask({ title, dueDate: todayStr() });
+      // 写入命令已由 Rust 统一广播，避免重复通知其他窗口。
       setValue('');
       await hideWindow();
     } catch (err) {

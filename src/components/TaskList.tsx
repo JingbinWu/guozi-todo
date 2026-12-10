@@ -36,6 +36,7 @@ function EmptyState({ view }: { view: View }) {
 export function TaskList() {
   const tasks = useApp((s) => s.tasks);
   const view = useApp((s) => s.view);
+  const loading = useApp((s) => s.loading);
   const reorder = useApp((s) => s.reorder);
 
   const sections = useMemo(() => buildSections(tasks, view), [tasks, view]);
@@ -56,6 +57,9 @@ export function TaskList() {
     if (from && from === to) void reorder(String(active.id), String(over.id));
   };
 
+  if (tasks.length === 0 && loading) {
+    return <div className="empty" role="status">正在加载任务…</div>;
+  }
   if (tasks.length === 0) return <EmptyState view={view} />;
 
   return (

@@ -73,6 +73,27 @@ pub fn restore_task(app: AppHandle, db: State<Db>, id: String) -> Res<()> {
     Ok(())
 }
 
+/// 批量删除只处理确认时的任务快照，返回实际删除的 ID 供整批撤销。
+#[tauri::command]
+pub fn delete_tasks(app: AppHandle, db: State<Db>, ids: Vec<String>) -> Res<Vec<String>> {
+    let deleted = {
+        let mut conn = db.0.lock().map_err(|e| e.to_string())?;
+        tasks::soft_delete_many(&mut conn, &ids).map_err(|e| e.to_string())?
+    };
+    tasks_changed(&app);
+    Ok(deleted)
+}
+
+#[tauri::command]
+pub fn restore_tasks(app: AppHandle, db: State<Db>, ids: Vec<String>) -> Res<()> {
+    {
+        let mut conn = db.0.lock().map_err(|e| e.to_string())?;
+        tasks::restore_many(&mut conn, &ids).map_err(|e| e.to_string())?;
+    }
+    tasks_changed(&app);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn reorder_task(app: AppHandle, db: State<Db>, id: String, before_id: Option<String>) -> Res<()> {
     {
@@ -246,10 +267,17 @@ pub fn export_to_file(app: AppHandle, db: State<Db>) -> Res<String> {
         .map_err(|e| format!("找不到桌面目录: {e}"))?;
     let filename = format!(
         "果子待办-导出-{}.json",
-        chrono::Local::now().format("%Y%m%d-%H%M")
+        chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
     );
     let path = desktop.join(filename);
-    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    // 不覆盖已有导出，避免连续导出时误覆盖上一份备份。
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
 }
 

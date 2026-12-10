@@ -1,30 +1,39 @@
 name: CI
 
+# 主分支和功能分支推送时检查，也支持 PR 和手动运行。
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "codex/**"
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # 保留远程已有的前端检查及正式测试。
   frontend:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
+
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
 
+  # 保留远程已有的 Rust 测试任务。
   rust:
     runs-on: windows-latest
     steps:
